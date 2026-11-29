@@ -681,6 +681,12 @@ model CompetitorSellerCandidate {
   /// Inserzioni di cui eBay ha dato il venduto.
   soldListings       Int?
   soldCheckedAt      DateTime? @db.Timestamptz(6)
+  /// Domanda stimata al mese degli articoli su cui compare (somma di `CompetitorScoutSeed.monthlyUnits`).
+  articleDemand      Float?
+  /// Posto in coda: articoli in comune, domanda degli articoli, venduto e quota di stampa 3D.
+  rankScore          Float     @default(0)
+  /// Scartato dal sistema e non da una persona: `GENERALIST` (negozio grande con poca stampa 3D).
+  autoDismissReason  String?
   /// Anagrafica creata all'accettazione.
   competitorId       String?
   reviewedAt         DateTime? @db.Timestamptz(6)
@@ -696,6 +702,7 @@ model CompetitorSellerCandidate {
   /// Uno store è un solo candidato: uno scartato non rientra da un altro giro.
   @@unique([channel, storeId])
   @@index([status, overlapCount(sort: Desc)])
+  @@index([status, rankScore(sort: Desc)])
   @@index([competitorId])
   @@schema("product")
 }
@@ -737,21 +744,66 @@ model CompetitorSellerCandidateHit {
   @@schema("product")
 }
 
-/// Nostro prodotto già cercato dalla ricerca candidati: il giro notturno
-/// riparte da quelli mai cercati o cercati da più tempo.
+/// Da dove viene un articolo della ricerca candidati.
+enum CompetitorScoutSeedKind {
+  /// Inserzione eBay di una print farm in anagrafica.
+  COMPETITOR
+  /// Nostro prodotto.
+  OURS
+  /// Testo cercato a mano.
+  QUERY
+  /// Articolo sconosciuto trovato nel negozio di un candidato.
+  DISCOVERED
+  @@schema("product")
+}
+
+/// Articolo della ricerca candidati: già cercato su eBay (il giro notturno
+/// riparte da quelli mai cercati o cercati da più tempo) oppure scoperto nel
+/// negozio di un candidato. Tiene la scheda di mercato dell'ultima ricerca.
 model CompetitorScoutSeed {
   id             String   @id @default(cuid())
   marketplaceKey String
+  /// Chiave dell'articolo: ASIN (nostri), `cp:<prodotto>`, `dp:<item eBay>`, `q:<testo>`.
   ourAsin        String
+  kind           CompetitorScoutSeedKind?
+  title          String?
+  imageUrl       String?
+  listingUrl     String?
+  /// Print farm dell'inserzione di riferimento, o negozio dove è stato scoperto.
+  sourceName     String?
+  /// L'articolo è già nel nostro catalogo (nostro prodotto o collegato a un nostro listing).
+  weOwn          Boolean  @default(false)
+  /// Pezzi venduti dall'inserzione di riferimento (totale vita).
+  lifetimeUnits  Int?
+  /// Domanda stimata al mese: vendite degli ultimi 30 giorni, o venduto vita diviso per l'età.
+  monthlyUnits   Float?
   /// Query che ha dato risultati all'ultimo giro.
   query          String?
   resultCount    Int      @default(0)
   relevantCount  Int      @default(0)
-  lastScoutedAt  DateTime @db.Timestamptz(6)
+  /// Scheda di mercato dell'ultima ricerca, sulle inserzioni giudicate lo stesso articolo.
+  sellerCount     Int?
+  minPrice        Decimal? @db.Decimal(12, 2)
+  medianPrice     Decimal? @db.Decimal(12, 2)
+  currency        String?
+  /// Inserzioni dello stesso articolo pubblicate negli ultimi 60 giorni: chi entra adesso.
+  newListingCount Int?
+  /// Il nostro account eBay compare fra i risultati.
+  weSellOnEbay    Boolean?
+  /// Domanda al mese per prezzo mediano, divisa per i venditori (noi compresi).
+  opportunityScore Float?
+  /// Negozi candidati (username minuscolo) dove l'articolo è stato visto.
+  shopIds        String[] @default([])
+  discoveredAt   DateTime? @db.Timestamptz(6)
+  /// Scartato dalla vista «Articoli»: non si cerca più.
+  dismissedAt    DateTime? @db.Timestamptz(6)
+  /// Null per un articolo scoperto e non ancora cercato.
+  lastScoutedAt  DateTime? @db.Timestamptz(6)
   createdAt      DateTime @default(now()) @db.Timestamptz(6)
   updatedAt      DateTime @updatedAt @db.Timestamptz(6)
 
   @@unique([marketplaceKey, ourAsin])
   @@index([marketplaceKey, lastScoutedAt])
+  @@index([marketplaceKey, opportunityScore(sort: Desc)])
   @@schema("product")
 }
