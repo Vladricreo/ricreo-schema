@@ -674,6 +674,13 @@ model CompetitorSellerCandidate {
   /// Del campione: una delle due condizioni sopra.
   shopLikely3d       Int?
   shopAnalyzedAt     DateTime? @db.Timestamptz(6)
+  /// Venduto delle inserzioni trovate (somma di `hits.quantitySold`): pezzi totali vita.
+  soldUnits          Int?
+  /// Pezzi venduti per prezzo attuale: stima, il prezzo può essere cambiato.
+  soldRevenue        Decimal?  @db.Decimal(12, 2)
+  /// Inserzioni di cui eBay ha dato il venduto.
+  soldListings       Int?
+  soldCheckedAt      DateTime? @db.Timestamptz(6)
   /// Anagrafica creata all'accettazione.
   competitorId       String?
   reviewedAt         DateTime? @db.Timestamptz(6)
@@ -715,6 +722,9 @@ model CompetitorSellerCandidateHit {
   score          Float
   /// Il titolo contiene un nostro marchio.
   copiesOurBrand Boolean  @default(false)
+  /// Totale vita dell'inserzione: Item.SellingStatus.QuantitySold da GetItem.
+  quantitySold   Int?
+  soldCheckedAt  DateTime? @db.Timestamptz(6)
   firstSeenAt    DateTime @default(now()) @db.Timestamptz(6)
   lastSeenAt     DateTime @default(now()) @db.Timestamptz(6)
   createdAt      DateTime @default(now()) @db.Timestamptz(6)
