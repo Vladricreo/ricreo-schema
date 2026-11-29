@@ -47,6 +47,8 @@ enum CompetitorCronJob {
   EBAY_SOLD
   /// BSR e prezzo per paese dei listing Amazon via SP-API.
   AMAZON_LISTINGS
+  /// Cerca su eBay i nostri prodotti e aggiorna i venditori candidati.
+  SELLER_SCOUT
 
   @@schema("product")
 }
@@ -99,6 +101,7 @@ model Competitor {
   revenues             CompetitorRevenueYear[]
   products             CompetitorProduct[]
   storeResearches      CompetitorStoreResearch[]
+  sellerCandidates     CompetitorSellerCandidate[]
   consoleNotifications ConsoleNotification[]
   duplicateDismissalsA CompetitorDuplicateDismissal[] @relation("DuplicateDismissalA")
   duplicateDismissalsB CompetitorDuplicateDismissal[] @relation("DuplicateDismissalB")
@@ -625,5 +628,120 @@ model CompetitorCustomerReview {
 
   @@unique([productId, marketplaceKey, externalId], map: "CompetitorCustomerReview_ext_key")
   @@index([productId, reviewedAt], map: "CompetitorCustomerReview_product_date")
+  @@schema("product")
+}
+
+/// Esito della revisione di un venditore candidato.
+enum CompetitorSellerCandidateStatus {
+  /// In coda, da rivedere.
+  PENDING
+  /// Aggiunto in anagrafica.
+  ACCEPTED
+  /// Scartato: non torna in coda.
+  DISMISSED
+
+  @@schema("product")
+}
+
+/// Venditore trovato dalla ricerca candidati: vende articoli del nostro catalogo
+/// e non è (ancora) in anagrafica. Una riga per store; i giri successivi la aggiornano.
+model CompetitorSellerCandidate {
+  id             String       @id @default(cuid())
+  channel        StoreChannel
+  /// Marketplace dove è stato visto la prima volta (es. `EBAY_IT`).
+  marketplaceKey String
+  /// Chiave dello store sul canale, minuscola: username eBay.
+  storeId        String
+  /// Nome dello store come lo mostra il marketplace.
+  storeName      String
+  storeUrl       String?
+  countryCode    String?
+  city           String?
+  feedbackScore      Int?
+  feedbackPercentage String?
+  status         CompetitorSellerCandidateStatus @default(PENDING)
+  /// Nostri prodotti diversi su cui compare (da `hits`): il segnale principale.
+  overlapCount       Int @default(0)
+  /// Sue inserzioni con un nostro marchio nel titolo: rivende i nostri annunci.
+  copiedListingCount Int @default(0)
+  /// Ultima analisi del negozio: stima delle inserzioni attive e campione esaminato.
+  shopActiveListings Int?
+  shopSampled        Int?
+  /// Del campione: titolo simile a un nostro prodotto.
+  shopSimilarToOurs  Int?
+  /// Del campione: il titolo dichiara stampa 3D, PLA o PETG.
+  shopDeclared3d     Int?
+  /// Del campione: una delle due condizioni sopra.
+  shopLikely3d       Int?
+  shopAnalyzedAt     DateTime? @db.Timestamptz(6)
+  /// Anagrafica creata all'accettazione.
+  competitorId       String?
+  reviewedAt         DateTime? @db.Timestamptz(6)
+  reviewedByUserId   Int?
+  firstSeenAt    DateTime @default(now()) @db.Timestamptz(6)
+  lastSeenAt     DateTime @default(now()) @db.Timestamptz(6)
+  createdAt      DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @db.Timestamptz(6)
+
+  competitor Competitor?                    @relation(fields: [competitorId], references: [id], onDelete: SetNull)
+  hits       CompetitorSellerCandidateHit[]
+
+  /// Uno store è un solo candidato: uno scartato non rientra da un altro giro.
+  @@unique([channel, storeId])
+  @@index([status, overlapCount(sort: Desc)])
+  @@index([competitorId])
+  @@schema("product")
+}
+
+/// Inserzione di un candidato che corrisponde a un nostro prodotto.
+model CompetitorSellerCandidateHit {
+  id             String   @id @default(cuid())
+  candidateId    String
+  marketplaceKey String
+  /// Item ID numerico eBay.
+  externalItemId String
+  /// Item ID REST (`v1|…|0`), serve al salvataggio in anagrafica.
+  restItemId     String?
+  title          String
+  imageUrl       String?
+  listingUrl     String?
+  price          Decimal? @db.Decimal(12, 2)
+  currency       String   @default("EUR")
+  /// Nostro prodotto a cui corrisponde.
+  ourAsin        String
+  ourSku         String?
+  ourTitle       String
+  /// Somiglianza dei titoli, 0-1.
+  score          Float
+  /// Il titolo contiene un nostro marchio.
+  copiesOurBrand Boolean  @default(false)
+  firstSeenAt    DateTime @default(now()) @db.Timestamptz(6)
+  lastSeenAt     DateTime @default(now()) @db.Timestamptz(6)
+  createdAt      DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @db.Timestamptz(6)
+
+  candidate CompetitorSellerCandidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+
+  @@unique([candidateId, externalItemId, ourAsin])
+  @@index([ourAsin])
+  @@schema("product")
+}
+
+/// Nostro prodotto già cercato dalla ricerca candidati: il giro notturno
+/// riparte da quelli mai cercati o cercati da più tempo.
+model CompetitorScoutSeed {
+  id             String   @id @default(cuid())
+  marketplaceKey String
+  ourAsin        String
+  /// Query che ha dato risultati all'ultimo giro.
+  query          String?
+  resultCount    Int      @default(0)
+  relevantCount  Int      @default(0)
+  lastScoutedAt  DateTime @db.Timestamptz(6)
+  createdAt      DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @db.Timestamptz(6)
+
+  @@unique([marketplaceKey, ourAsin])
+  @@index([marketplaceKey, lastScoutedAt])
   @@schema("product")
 }
