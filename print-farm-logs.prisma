@@ -66,6 +66,12 @@ model PrinterMaintenanceLog {
   /// NULL per interventi straordinari avviati al momento.
   scheduledFor DateTime? @db.Timestamptz(6)
 
+  /// Coda delle manutenzioni programmate (R-336, 30/11): quando il giro di un
+  /// piano del modello ha preso uno dei posti. Da qui la stampante non riceve
+  /// stampe nuove; il posto resta occupato finché il giro non è chiuso.
+  /// NULL = giro in coda o non ancora scaduto (o occorrenza fuori coda).
+  queueAdmittedAt DateTime? @db.Timestamptz(6)
+
   /// Pianificazione ricorrente che ha generato/governa questo log (se presente).
   planId String?                 @db.Uuid
   plan   PrinterMaintenancePlan? @relation(fields: [planId], references: [id], onDelete: SetNull, onUpdate: Cascade)
