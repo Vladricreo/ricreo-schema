@@ -73,6 +73,12 @@ model QualityControlSettings {
   enabled             Boolean   @default(false)
   /// Da quando è acceso: contano solo i pezzi entrati in busta dopo questa data.
   enabledSince        DateTime? @db.Timestamptz(6)
+  /// Pausa (dal 30/11): blocco, controlli nuovi e chiamate sospesi senza spegnere.
+  /// In pausa se valorizzata e `pausedUntil` è nullo (finché non si riprende) o futuro.
+  pausedAt            DateTime? @db.Timestamptz(6)
+  pausedUntil         DateTime? @db.Timestamptz(6)
+  /// Chi l'ha messa in pausa (senza chiave esterna).
+  pausedByUserId      Int?
   /// Soglia in pezzi sopra cui l'ordine va controllato, per canale (FBA, FBM, altro).
   thresholdFba        Int       @default(50)
   thresholdFbm        Int       @default(50)
