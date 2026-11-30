@@ -807,3 +807,85 @@ model CompetitorScoutSeed {
   @@index([marketplaceKey, opportunityScore(sort: Desc)])
   @@schema("product")
 }
+
+/// Da dove viene un'idea di articolo della ricerca candidati.
+enum CompetitorScoutIdeaSource {
+  /// Inserzione pubblicata da poco da una print farm in anagrafica.
+  NOVELTY
+  /// Variante di un articolo che vende, per un altro modello o un'altra marca.
+  VARIANT
+  /// Inserzione Etsy trovata cercando la stampa 3D.
+  ETSY
+  /// Modello in tendenza su un sito di modelli (Printables, MakerWorld).
+  MODEL
+
+  @@schema("product")
+}
+
+/// Idea di articolo nuovo, da una fonte diversa dal giro eBay: novità delle
+/// print farm note, varianti per compatibilità, Etsy, siti di modelli.
+/// Tiene il confronto con eBay Italia e Amazon Italia: dove l'articolo manca
+/// c'è il posto. Le novità si calcolano dal catalogo e hanno una riga solo
+/// dopo un confronto o uno scarto.
+model CompetitorScoutIdea {
+  id            String                    @id @default(cuid())
+  source        CompetitorScoutIdeaSource
+  /// Chiave nella fonte: `cp:<prodotto>`, `et:<listing Etsy>`, `pr:<modello Printables>`,
+  /// `mw:<modello MakerWorld>`, `vr:<origine>:<variante>`.
+  key           String
+  /// Nome italiano con cui l'articolo si cerca su eBay e Amazon.
+  title         String
+  /// Titolo nella fonte, quando è diverso (di solito in inglese).
+  sourceTitle   String?
+  imageUrl      String?
+  url           String?
+  /// Sito della fonte: `ETSY`, `PRINTABLES`, `MAKERWORLD`, `EBAY`.
+  site          String?
+  /// Negozio Etsy, autore del modello o print farm.
+  sourceName    String?
+  price         Decimal?                  @db.Decimal(12, 2)
+  currency      String?
+  /// Interesse nella fonte: preferiti Etsy, «mi piace» del modello.
+  signal        Float?
+  /// Numeri grezzi della fonte: preferiti, download, stampe, data di pubblicazione.
+  stats         Json?
+  license       String?
+  /// La licenza consente di vendere le stampe del modello; null se non si sa.
+  commercialUse Boolean?
+  /// Esito del filtro automatico sui modelli: null se è un prodotto per chi non ha una stampante;
+  /// altrimenti `MAKER` (roba per stampanti e maker), `BRAND` (marchi e personaggi di terzi),
+  /// `COMMODITY` (gadget che il mercato ha già a pochi euro), `OTHER` (non è un oggetto vendibile).
+  screen        String?
+  /// Perché il filtro ha deciso così, o chi comprerebbe l'oggetto.
+  screenNote    String?
+  /// Somiglia a un articolo che abbiamo già a catalogo.
+  weOwn         Boolean                   @default(false)
+  /// Variante: chiave e titolo dell'articolo di partenza, modello a cui è adattata.
+  parentKey     String?
+  parentTitle   String?
+  variantLabel  String?
+  /// Confronto con eBay Italia: query che ha dato risultati e inserzioni dello stesso articolo.
+  ebayQuery           String?
+  ebayResultCount     Int?
+  ebayRelevantCount   Int?
+  ebaySellerCount     Int?
+  ebayMinPrice        Decimal?            @db.Decimal(12, 2)
+  ebayMedianPrice     Decimal?            @db.Decimal(12, 2)
+  ebayNewListingCount Int?
+  weSellOnEbay        Boolean?
+  ebayCheckedAt       DateTime?           @db.Timestamptz(6)
+  /// Confronto con Amazon Italia: articoli del catalogo che sembrano lo stesso.
+  amazonCount     Int?
+  amazonCheckedAt DateTime?               @db.Timestamptz(6)
+  /// Scartata: non torna nella vista.
+  dismissedAt   DateTime?                 @db.Timestamptz(6)
+  firstSeenAt   DateTime                  @default(now()) @db.Timestamptz(6)
+  lastSeenAt    DateTime                  @default(now()) @db.Timestamptz(6)
+  createdAt     DateTime                  @default(now()) @db.Timestamptz(6)
+  updatedAt     DateTime                  @updatedAt @db.Timestamptz(6)
+
+  @@unique([source, key])
+  @@index([source, dismissedAt])
+  @@index([parentKey])
+  @@schema("product")
+}
