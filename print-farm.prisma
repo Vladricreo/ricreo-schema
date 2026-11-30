@@ -958,6 +958,8 @@ model PrinterModel {
   errorCodes            ErrorCode[]                 @relation("PrinterModelErrorCode")
   /// Macro G-code compatibili con questo modello di stampante
   printerMacros         PrinterMacro[]              @relation("PrinterModelMacroCompatibility")
+  /// Piani di manutenzione del modello (R-335, 30/11).
+  maintenanceModelPlans PrinterModelMaintenancePlan[]
   /// Profili OrcaSlicer (printer/process) associati a questo modello.
   slicerProfiles        SlicerProfile[]             @relation("PrinterModelSlicerProfiles")
   /// Job di slicing eseguiti per questo modello.
