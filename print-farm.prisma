@@ -707,6 +707,8 @@ model Printer {
   documents              PrinterDocument[]       @relation("PrinterDocuments")
   /// Azioni correttive sui problemi ricorrenti — A-413.
   correctiveActions      MaintenanceCorrectiveAction[] @relation("PrinterCorrectiveActions")
+  /// Registrazioni del traffico MQTT di questa stampante.
+  mqttRecordings         MqttRecordingSession[]
 
   /// Scheda stampante per lo storico manutenzioni (A-406, 16/11).
   /// Data di acquisto: se manca la pagina mostra `createdAt` (quando è stata inserita).
@@ -3045,5 +3047,80 @@ model PrintInsertConsumption {
   @@index([confirmedQty])
   @@index([harvestId])
   @@index([createdAt(sort: Desc)])
+  @@schema("print-farm")
+}
+
+/// Stato di una registrazione MQTT.
+enum MqttRecordingStatus {
+  RECORDING
+  COMPLETED
+  INTERRUPTED
+  FAILED
+
+  @@schema("print-farm")
+}
+
+/// Chi ha prodotto un messaggio registrato.
+enum MqttRecordingOrigin {
+  PRINTER
+  APP
+  OTHER_CLIENT
+  MARKER
+  SYSTEM
+
+  @@schema("print-farm")
+}
+
+/// Registrazione del traffico MQTT di una stampante (finestra a tempo).
+model MqttRecordingSession {
+  id              String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  printerId       String              @db.Uuid
+  printerSerial   String
+  printerName     String
+  printerModel    String?
+  firmwareVersion String?
+  startedAt       DateTime            @default(now()) @db.Timestamptz(3)
+  /// Fine prevista della finestra.
+  endsAt          DateTime            @db.Timestamptz(3)
+  stoppedAt       DateTime?           @db.Timestamptz(3)
+  status          MqttRecordingStatus @default(RECORDING)
+  stopReason      String?
+  /// Se all'avvio è stato chiesto il pushall al topic della stampante (null = non applicabile).
+  requestTopic    Boolean?
+  /// Da non cancellare con la pulizia automatica.
+  keep            Boolean             @default(false)
+  note            String?
+  createdBy       String?
+  messageCount    Int                 @default(0)
+
+  printer  Printer                @relation(fields: [printerId], references: [id], onDelete: Cascade)
+  messages MqttRecordingMessage[]
+
+  @@index([status])
+  @@index([startedAt(sort: Desc)])
+  @@schema("print-farm")
+}
+
+/// Singolo messaggio MQTT registrato.
+model MqttRecordingMessage {
+  id         BigInt              @id @default(autoincrement())
+  sessionId  String              @db.Uuid
+  /// Progressivo del messaggio dentro la sessione.
+  seq        Int
+  at         DateTime            @db.Timestamptz(3)
+  origin     MqttRecordingOrigin
+  topic      String?
+  section    String?
+  command    String?
+  sequenceId String?
+  isResponse Boolean             @default(false)
+  payload    Json
+  /// Differenze rispetto al messaggio precedente della stessa sezione.
+  changes    Json?
+  bytes      Int                 @default(0)
+
+  session MqttRecordingSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, seq])
   @@schema("print-farm")
 }
