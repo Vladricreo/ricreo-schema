@@ -3085,7 +3085,7 @@ model MqttRecordingSession {
   stoppedAt       DateTime?           @db.Timestamptz(3)
   status          MqttRecordingStatus @default(RECORDING)
   stopReason      String?
-  /// Se all'avvio è stato chiesto il pushall al topic della stampante (null = non applicabile).
+  /// Iscrizione al topic request della stampante: null = non ancora nota o stampante offline, true = accettata, false = rifiutata o modello senza request.
   requestTopic    Boolean?
   /// Da non cancellare con la pulizia automatica.
   keep            Boolean             @default(false)
@@ -3115,7 +3115,7 @@ model MqttRecordingMessage {
   sequenceId String?
   isResponse Boolean             @default(false)
   payload    Json
-  /// Differenze rispetto al messaggio precedente della stessa sezione.
+  /// Foglie cambiate rispetto allo stato accumulato della stampante (null fino allo stato iniziale).
   changes    Json?
   bytes      Int                 @default(0)
 
