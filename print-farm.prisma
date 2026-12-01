@@ -354,7 +354,7 @@ model ProductionJob {
 
   /// Segnalazioni sui file rilevate durante questo job.
   feedbacks FarmFeedback[]
-  /// Pezzi per parte degli scarichi e rettifiche (R-340): fonte di buoni e non buoni.
+  /// Pezzi per parte degli scarichi e rettifiche (R-345): fonte di buoni e non buoni.
   harvestLines PrinterHarvestLine[]
 
   @@unique([productOrderId, productPartId])
@@ -1739,15 +1739,15 @@ model PrinterHarvest {
   /// Segnalazioni sui file aperte da questo scarico.
   feedbacks FarmFeedback[]
 
-  /// Esito della stampa scaricata (R-341, 01/12): solo i non buoni di una stampa FINISHED
+  /// Esito della stampa scaricata (R-346, 01/12): solo i non buoni di una stampa FINISHED
   /// sono scarti; FAILED = persi per guasto, CANCELLED = persi per annullamento,
   /// NOT_STARTED = piatto vuoto. Lo riempie il trigger `pf_harvest_classify` se il
   /// chiamante non lo passa. Null solo sugli scarichi vecchi non ancora bonificati.
   printOutcome HarvestPrintOutcome?
-  /// Chi ha creato lo scarico (R-340): operatore, «Scarica» (Override) o «Salta».
+  /// Chi ha creato lo scarico (R-345): operatore, «Scarica» (Override) o «Salta».
   /// Default dal trigger: SKIP se `wasSkipped`, altrimenti OPERATOR.
   source       HarvestSource?
-  /// Pezzi per parte di questo scarico (R-340): fonte unica di buoni e non buoni.
+  /// Pezzi per parte di questo scarico (R-345): fonte unica di buoni e non buoni.
   /// Le crea il trigger `pf_harvest_lines` all'inserimento (da `partsBreakdown`
   /// per i piatti combinati, una riga sola altrimenti).
   lines        PrinterHarvestLine[]
@@ -1790,7 +1790,7 @@ model PrinterHarvest {
   @@schema("print-farm")
 }
 
-/// Pezzi buoni e non buoni per job/parte (R-340, 01/12): l'unica fonte dei pezzi.
+/// Pezzi buoni e non buoni per job/parte (R-345, 01/12): l'unica fonte dei pezzi.
 /// Una riga per parte di ogni scarico (piatto singolo = una riga). Le righe senza
 /// scarico sono rettifiche di job storici chiusi a mano (`adjustmentNote` obbligatoria).
 /// Cosa sono i non buoni lo dice `PrinterHarvest.printOutcome` (viste `v_pf_*_pieces`).
@@ -1823,7 +1823,7 @@ model PrinterHarvestLine {
   @@schema("print-farm")
 }
 
-/// Esito della stampa scaricata (R-341). Tipo in public/snake_case come
+/// Esito della stampa scaricata (R-346). Tipo in public/snake_case come
 /// `assignment_status`: wal2json non genera JSON valido per enum nello schema "print-farm".
 enum HarvestPrintOutcome {
   FINISHED
@@ -1835,7 +1835,7 @@ enum HarvestPrintOutcome {
   @@schema("public")
 }
 
-/// Origine di uno scarico (R-340).
+/// Origine di uno scarico (R-345).
 enum HarvestSource {
   OPERATOR
   OVERRIDE

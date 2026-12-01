@@ -1,5 +1,5 @@
 -- ============================================================================
--- R-340, R-341 (01/12, S-404, S-405): lo scarico è l'unica fonte dei pezzi.
+-- R-345, R-346 (01/12, S-404, S-405): lo scarico è l'unica fonte dei pezzi.
 -- Fase F1 (additiva) di docs/pezzi-fonte-unica-progetto.md.
 --
 --   PrinterHarvestLine      righe per job/parte di ogni scarico (+ rettifiche
@@ -15,7 +15,7 @@
 --   v_pf_harvest_pieces, v_pf_job_pieces, v_pf_assignment_pieces, v_pf_run_pieces
 --   _pf_harvest_apply_item  corpo identico alla 20261124200000 (md5 di prosrc
 --                           confrontato con la produzione il 01/12) salvo le righe
---                           «R-340»: "source" = OVERRIDE in modalità MARK_UNLOADED.
+--                           «R-345»: "source" = OVERRIDE in modalità MARK_UNLOADED.
 --
 -- Nessun contatore viene toccato: i trigger scrivono solo righe ed esito.
 -- Le righe degli scarichi vecchi le crea lo script
@@ -73,7 +73,7 @@ ALTER TABLE "print-farm"."PrinterHarvestLine"
   );
 
 -- ----------------------------------------------------------------------------
--- Esito della stampa (R-341). Ordine delle regole:
+-- Esito della stampa (R-346). Ordine delle regole:
 --   1. almeno un buono e nessuno scarto            → FINISHED (come R-203)
 --   2. run annullata (endReason CANCELLED_*)       → CANCELLED
 --   3. nessun buono e stampa mai partita
@@ -265,7 +265,7 @@ CREATE TRIGGER pf_assignment_relink_harvest_lines
   EXECUTE FUNCTION "print-farm".pf_assignment_relink_harvest_lines();
 
 -- ----------------------------------------------------------------------------
--- Viste (R-340, R-341). I non buoni si dividono per esito:
+-- Viste (R-345, R-346). I non buoni si dividono per esito:
 --   scrap = stampa finita (o scarico vecchio senza esito), lostFailure = fallita,
 --   lostCancelled = annullata, notPrinted = mai partita.
 -- Le rettifiche (senza scarico) hanno printOutcome 'ADJUSTMENT'.
@@ -860,7 +860,7 @@ BEGIN
       id, "assignmentId", "printerId", "printRunId", "odetteId", "harvestedByUserId", "harvestedAt",
       "partsAccepted", "partsRejected", "partsTotal", "assignmentStatusAtHarvest", "rejectReason",
       notes, "productionLotId", "idempotencyKey", "updatedAt",
-      "source"  -- R-340
+      "source"  -- R-345
     ) VALUES (
       gen_random_uuid(), v_assignment_id, v_printer_id, r.id, v_odette_id, p_operator_id, now(),
       v_acc, v_rej, v_acc + v_rej, v_status,
@@ -869,7 +869,7 @@ BEGIN
            THEN '{"idempotencyKey":' || to_json(v_key)::text || ',"text":' || to_json(v_text)::text || '}'
            ELSE nullif(v_text, '') END,
       v_lot_id, v_key, now(),
-      (CASE WHEN v_mark_unloaded THEN 'OVERRIDE' ELSE 'OPERATOR' END)::"public"."harvest_source"  -- R-340
+      (CASE WHEN v_mark_unloaded THEN 'OVERRIDE' ELSE 'OPERATOR' END)::"public"."harvest_source"  -- R-345
     ) RETURNING id INTO v_harvest_id;
   END IF;
 
