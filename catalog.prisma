@@ -466,6 +466,8 @@ model ProductPart {
   fileObjects         ProjectFileObject[]  @relation("ProductPartFileObjects")
   /// Righe di piatti combinati che stampano questa parte (S-188, 28/10).
   assignmentPlateParts PrinterAssignmentPart[] @relation("ProductPartAssignmentPlateParts")
+  /// Pezzi scaricati di questa parte (R-340).
+  harvestLines         PrinterHarvestLine[]    @relation("ProductPartHarvestLines")
 
   @@index([productId])
   @@index([supplierId])

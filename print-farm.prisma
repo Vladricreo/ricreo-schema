@@ -354,6 +354,8 @@ model ProductionJob {
 
   /// Segnalazioni sui file rilevate durante questo job.
   feedbacks FarmFeedback[]
+  /// Pezzi per parte degli scarichi e rettifiche (R-340): fonte di buoni e non buoni.
+  harvestLines PrinterHarvestLine[]
 
   @@unique([productOrderId, productPartId])
   @@index([productOrderId])
@@ -1737,6 +1739,18 @@ model PrinterHarvest {
   /// Segnalazioni sui file aperte da questo scarico.
   feedbacks FarmFeedback[]
 
+  /// Esito della stampa scaricata (R-341, 01/12): solo i non buoni di una stampa FINISHED
+  /// sono scarti; FAILED = persi per guasto, CANCELLED = persi per annullamento,
+  /// NOT_STARTED = piatto vuoto. Lo riempie il trigger `pf_harvest_classify` se il
+  /// chiamante non lo passa. Null solo sugli scarichi vecchi non ancora bonificati.
+  printOutcome HarvestPrintOutcome?
+  /// Chi ha creato lo scarico (R-340): operatore, «Scarica» (Override) o «Salta».
+  /// Default dal trigger: SKIP se `wasSkipped`, altrimenti OPERATOR.
+  source       HarvestSource?
+  /// Pezzi per parte di questo scarico (R-340): fonte unica di buoni e non buoni.
+  /// Le crea il trigger `pf_harvest_lines` all'inserimento (da `partsBreakdown`
+  /// per i piatti combinati, una riga sola altrimenti).
+  lines        PrinterHarvestLine[]
   /// Movimenti inventario generati da questo scarico.
   /// Serve per annullare uno scarico in modo esatto: senza questo legame l'annullamento
   /// deve indovinare i movimenti per (parte, utente, finestra temporale) e può cancellare
@@ -1774,6 +1788,61 @@ model PrinterHarvest {
   @@index([harvestedAt])
   @@index([productionLotId])
   @@schema("print-farm")
+}
+
+/// Pezzi buoni e non buoni per job/parte (R-340, 01/12): l'unica fonte dei pezzi.
+/// Una riga per parte di ogni scarico (piatto singolo = una riga). Le righe senza
+/// scarico sono rettifiche di job storici chiusi a mano (`adjustmentNote` obbligatoria).
+/// Cosa sono i non buoni lo dice `PrinterHarvest.printOutcome` (viste `v_pf_*_pieces`).
+/// Doc: `docs/pezzi-fonte-unica-progetto.md`.
+model PrinterHarvestLine {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+
+  /// Scarico di origine; null solo per le rettifiche.
+  harvestId String?         @db.Uuid
+  harvest   PrinterHarvest? @relation(fields: [harvestId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  /// Job a cui vanno i pezzi (null per le stampe fuori programma senza job).
+  productionJobId String?        @db.Uuid
+  productionJob   ProductionJob? @relation(fields: [productionJobId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  productPartId String?      @db.Uuid
+  productPart   ProductPart? @relation("ProductPartHarvestLines", fields: [productPartId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  partsAccepted Int @default(0)
+  partsRejected Int @default(0)
+
+  /// Motivo della rettifica (righe senza scarico).
+  adjustmentNote String?
+
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([harvestId])
+  @@index([productionJobId])
+  @@index([productPartId])
+  @@schema("print-farm")
+}
+
+/// Esito della stampa scaricata (R-341). Tipo in public/snake_case come
+/// `assignment_status`: wal2json non genera JSON valido per enum nello schema "print-farm".
+enum HarvestPrintOutcome {
+  FINISHED
+  FAILED
+  CANCELLED
+  NOT_STARTED
+
+  @@map("harvest_print_outcome")
+  @@schema("public")
+}
+
+/// Origine di uno scarico (R-340).
+enum HarvestSource {
+  OPERATOR
+  OVERRIDE
+  SKIP
+
+  @@map("harvest_source")
+  @@schema("public")
 }
 
 /// Annullamento di uno scarico (Cronologia → Annulla, o voce «ripristina scarico»).
