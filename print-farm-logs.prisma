@@ -66,6 +66,12 @@ model PrinterMaintenanceLog {
   /// NULL per interventi straordinari avviati al momento.
   scheduledFor DateTime? @db.Timestamptz(6)
 
+  /// Coda delle manutenzioni programmate (R-336, 30/11): quando il giro di un
+  /// piano del modello ha preso uno dei posti. Da qui la stampante non riceve
+  /// stampe nuove; il posto resta occupato finché il giro non è chiuso.
+  /// NULL = giro in coda o non ancora scaduto (o occorrenza fuori coda).
+  queueAdmittedAt DateTime? @db.Timestamptz(6)
+
   /// Pianificazione ricorrente che ha generato/governa questo log (se presente).
   planId String?                 @db.Uuid
   plan   PrinterMaintenancePlan? @relation(fields: [planId], references: [id], onDelete: SetNull, onUpdate: Cascade)
@@ -180,6 +186,12 @@ model PrinterMaintenancePlan {
   /// Pianificazione attiva (se false, non genera nuove occorrenze ma resta visibile).
   active Boolean @default(true)
 
+  /// Piano del modello da cui viene (R-335, 30/11). Se c'è, titolo, checklist,
+  /// ricambi, cadenza, soglie e durata li decide il piano del modello; questo
+  /// tiene solo scadenza e conteggio della stampante. NULL = piano a mano.
+  modelPlanId String?                      @db.Uuid
+  modelPlan   PrinterModelMaintenancePlan? @relation(fields: [modelPlanId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
   createdAt DateTime @default(now()) @db.Timestamptz(6)
   updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(6)
   /// Utente (User ID) che ha creato/modificato l'ultima volta il piano (audit ISO).
@@ -191,6 +203,68 @@ model PrinterMaintenancePlan {
 
   @@index([printerId, active])
   @@index([nextDueAt])
+  @@index([modelPlanId])
+  @@schema("print-farm")
+}
+
+/// Piano di manutenzione di un modello di stampante (R-335, 30/11/2026).
+///
+/// Una sola definizione per tutte le stampanti del modello [utente 30/11:
+/// «basterebbe fare dei piani per modello stampante»]: cadenza, soglie di uso,
+/// tempo previsto, checklist e ricambi. Ogni stampante del modello ha un
+/// `PrinterMaintenancePlan` collegato (`modelPlanId`) con la sua checklist
+/// risolta (le voci con `when` valgono solo con o senza AMS) e il suo conteggio.
+model PrinterModelMaintenancePlan {
+  id     String @id @default(uuid()) @db.Uuid
+  /// Progressivo leggibile (es. "Piano modello #3").
+  number BigInt @unique @default(autoincrement()) @db.BigInt
+
+  printerModelId Int
+  printerModel   PrinterModel @relation(fields: [printerModelId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  /// Chiave stabile del programma preventivo (es. BIMESTRALE, ANNUALE): rende
+  /// idempotente lo script di conversione. NULL = piano creato dalla pagina.
+  programKey String?
+
+  type        MaintenanceType @default(ORDINARY)
+  title       String
+  description String?         @db.Text
+
+  /// Checklist del modello: [{ id, label, required, when?, labelNoAms? }].
+  /// `when`: "AMS" (solo con un AMS che non sia l'HT), "AMS_HT" (solo con l'HT),
+  /// "NO_AMS" (solo senza AMS); assente = sempre. `labelNoAms`: testo per chi
+  /// non ha l'AMS quando la voce vale per tutti ma nomina l'AMS.
+  checklistTemplate Json?
+
+  /// Ricambi: [{ itemId, quantity, checklistItemId? }]. A ogni stampante vanno
+  /// solo quelli senza voce o con una voce che vale per lei.
+  suggestedParts Json?
+
+  /// Tempo previsto del giro (minuti): lo vede l'operatore (R-339).
+  estimatedDurationMin Int?
+
+  recurrenceMode   MaintenanceRecurrenceMode @default(MONTHLY)
+  intervalValue    Int?
+  graceDays        Int?                      @default(7)
+  remindBeforeDays Int                       @default(3)
+
+  /// Soglie di uso (R-266): la prima raggiunta fra calendario, ore e kg.
+  usagePrintHours    Int?
+  usageMaterialRules Json?
+
+  /// Se false le stampanti del modello non ricevono nuovi giri (i loro piani si disattivano).
+  active Boolean @default(true)
+
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+  createdBy String?
+  updatedBy String?
+
+  /// Piani delle singole stampanti.
+  plans PrinterMaintenancePlan[]
+
+  @@unique([printerModelId, programKey])
+  @@index([active])
   @@schema("print-farm")
 }
 

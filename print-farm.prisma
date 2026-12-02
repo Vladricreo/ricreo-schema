@@ -354,6 +354,8 @@ model ProductionJob {
 
   /// Segnalazioni sui file rilevate durante questo job.
   feedbacks FarmFeedback[]
+  /// Pezzi per parte degli scarichi e rettifiche (R-345): fonte di buoni e non buoni.
+  harvestLines PrinterHarvestLine[]
 
   @@unique([productOrderId, productPartId])
   @@index([productOrderId])
@@ -705,6 +707,8 @@ model Printer {
   documents              PrinterDocument[]       @relation("PrinterDocuments")
   /// Azioni correttive sui problemi ricorrenti — A-413.
   correctiveActions      MaintenanceCorrectiveAction[] @relation("PrinterCorrectiveActions")
+  /// Registrazioni del traffico MQTT di questa stampante.
+  mqttRecordings         MqttRecordingSession[]
 
   /// Scheda stampante per lo storico manutenzioni (A-406, 16/11).
   /// Data di acquisto: se manca la pagina mostra `createdAt` (quando è stata inserita).
@@ -958,6 +962,8 @@ model PrinterModel {
   errorCodes            ErrorCode[]                 @relation("PrinterModelErrorCode")
   /// Macro G-code compatibili con questo modello di stampante
   printerMacros         PrinterMacro[]              @relation("PrinterModelMacroCompatibility")
+  /// Piani di manutenzione del modello (R-335, 30/11).
+  maintenanceModelPlans PrinterModelMaintenancePlan[]
   /// Profili OrcaSlicer (printer/process) associati a questo modello.
   slicerProfiles        SlicerProfile[]             @relation("PrinterModelSlicerProfiles")
   /// Job di slicing eseguiti per questo modello.
@@ -1735,6 +1741,18 @@ model PrinterHarvest {
   /// Segnalazioni sui file aperte da questo scarico.
   feedbacks FarmFeedback[]
 
+  /// Esito della stampa scaricata (R-346, 01/12): solo i non buoni di una stampa FINISHED
+  /// sono scarti; FAILED = persi per guasto, CANCELLED = persi per annullamento,
+  /// NOT_STARTED = piatto vuoto. Lo riempie il trigger `pf_harvest_classify` se il
+  /// chiamante non lo passa. Null solo sugli scarichi vecchi non ancora bonificati.
+  printOutcome HarvestPrintOutcome?
+  /// Chi ha creato lo scarico (R-345): operatore, «Scarica» (Override) o «Salta».
+  /// Default dal trigger: SKIP se `wasSkipped`, altrimenti OPERATOR.
+  source       HarvestSource?
+  /// Pezzi per parte di questo scarico (R-345): fonte unica di buoni e non buoni.
+  /// Le crea il trigger `pf_harvest_lines` all'inserimento (da `partsBreakdown`
+  /// per i piatti combinati, una riga sola altrimenti).
+  lines        PrinterHarvestLine[]
   /// Movimenti inventario generati da questo scarico.
   /// Serve per annullare uno scarico in modo esatto: senza questo legame l'annullamento
   /// deve indovinare i movimenti per (parte, utente, finestra temporale) e può cancellare
@@ -1772,6 +1790,61 @@ model PrinterHarvest {
   @@index([harvestedAt])
   @@index([productionLotId])
   @@schema("print-farm")
+}
+
+/// Pezzi buoni e non buoni per job/parte (R-345, 01/12): l'unica fonte dei pezzi.
+/// Una riga per parte di ogni scarico (piatto singolo = una riga). Le righe senza
+/// scarico sono rettifiche di job storici chiusi a mano (`adjustmentNote` obbligatoria).
+/// Cosa sono i non buoni lo dice `PrinterHarvest.printOutcome` (viste `v_pf_*_pieces`).
+/// Doc: `docs/pezzi-fonte-unica-progetto.md`.
+model PrinterHarvestLine {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+
+  /// Scarico di origine; null solo per le rettifiche.
+  harvestId String?         @db.Uuid
+  harvest   PrinterHarvest? @relation(fields: [harvestId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  /// Job a cui vanno i pezzi (null per le stampe fuori programma senza job).
+  productionJobId String?        @db.Uuid
+  productionJob   ProductionJob? @relation(fields: [productionJobId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  productPartId String?      @db.Uuid
+  productPart   ProductPart? @relation("ProductPartHarvestLines", fields: [productPartId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  partsAccepted Int @default(0)
+  partsRejected Int @default(0)
+
+  /// Motivo della rettifica (righe senza scarico).
+  adjustmentNote String?
+
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([harvestId])
+  @@index([productionJobId])
+  @@index([productPartId])
+  @@schema("print-farm")
+}
+
+/// Esito della stampa scaricata (R-346). Tipo in public/snake_case come
+/// `assignment_status`: wal2json non genera JSON valido per enum nello schema "print-farm".
+enum HarvestPrintOutcome {
+  FINISHED
+  FAILED
+  CANCELLED
+  NOT_STARTED
+
+  @@map("harvest_print_outcome")
+  @@schema("public")
+}
+
+/// Origine di uno scarico (R-345).
+enum HarvestSource {
+  OPERATOR
+  OVERRIDE
+  SKIP
+
+  @@map("harvest_source")
+  @@schema("public")
 }
 
 /// Annullamento di uno scarico (Cronologia → Annulla, o voce «ripristina scarico»).
@@ -2974,5 +3047,80 @@ model PrintInsertConsumption {
   @@index([confirmedQty])
   @@index([harvestId])
   @@index([createdAt(sort: Desc)])
+  @@schema("print-farm")
+}
+
+/// Stato di una registrazione MQTT.
+enum MqttRecordingStatus {
+  RECORDING
+  COMPLETED
+  INTERRUPTED
+  FAILED
+
+  @@schema("print-farm")
+}
+
+/// Chi ha prodotto un messaggio registrato.
+enum MqttRecordingOrigin {
+  PRINTER
+  APP
+  OTHER_CLIENT
+  MARKER
+  SYSTEM
+
+  @@schema("print-farm")
+}
+
+/// Registrazione del traffico MQTT di una stampante (finestra a tempo).
+model MqttRecordingSession {
+  id              String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  printerId       String              @db.Uuid
+  printerSerial   String
+  printerName     String
+  printerModel    String?
+  firmwareVersion String?
+  startedAt       DateTime            @default(now()) @db.Timestamptz(3)
+  /// Fine prevista della finestra.
+  endsAt          DateTime            @db.Timestamptz(3)
+  stoppedAt       DateTime?           @db.Timestamptz(3)
+  status          MqttRecordingStatus @default(RECORDING)
+  stopReason      String?
+  /// Iscrizione al topic request della stampante: null = non ancora nota o stampante offline, true = accettata, false = rifiutata o modello senza request.
+  requestTopic    Boolean?
+  /// Da non cancellare con la pulizia automatica.
+  keep            Boolean             @default(false)
+  note            String?
+  createdBy       String?
+  messageCount    Int                 @default(0)
+
+  printer  Printer                @relation(fields: [printerId], references: [id], onDelete: Cascade)
+  messages MqttRecordingMessage[]
+
+  @@index([status])
+  @@index([startedAt(sort: Desc)])
+  @@schema("print-farm")
+}
+
+/// Singolo messaggio MQTT registrato.
+model MqttRecordingMessage {
+  id         BigInt              @id @default(autoincrement())
+  sessionId  String              @db.Uuid
+  /// Progressivo del messaggio dentro la sessione.
+  seq        Int
+  at         DateTime            @db.Timestamptz(3)
+  origin     MqttRecordingOrigin
+  topic      String?
+  section    String?
+  command    String?
+  sequenceId String?
+  isResponse Boolean             @default(false)
+  payload    Json
+  /// Foglie cambiate rispetto allo stato accumulato della stampante (null fino allo stato iniziale).
+  changes    Json?
+  bytes      Int                 @default(0)
+
+  session MqttRecordingSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, seq])
   @@schema("print-farm")
 }
