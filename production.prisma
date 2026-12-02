@@ -196,6 +196,7 @@ model AssemblyOrder {
   qualityState       QualityOrderState?
   qualityChecks      QualityCheck[]
   qualityIssues      QualityIssue[]
+  qualityScrapPrompts QualityScrapPrompt[]
   qualityParked      QualityParkedOdette[]
 
   @@index([assembledByUserId])

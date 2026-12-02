@@ -47,6 +47,8 @@ model Movement {
   amazonRemovalLine      AmazonRemovalLine?      @relation(fields: [amazonRemovalLineId], references: [id], onDelete: SetNull, onUpdate: Cascade)
   /// Prelievi da odette OMA che hanno generato questo movimento (scarto).
   odetteSkuWithdrawals   OdetteSkuWithdrawal[]
+  /// Scarto che non è un difetto (es. correzione etichette): fuori dalla foto/causa degli scarti.
+  qualityScrapIgnored    QualityScrapIgnoredMovement?
   /// Allocazioni lotto/spedizione generate da questo movimento (tracciabilità ISO).
   shipmentLotAllocations ShipmentLotAllocation[]
 
