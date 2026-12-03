@@ -64,7 +64,9 @@ END $$;
 CREATE INDEX IF NOT EXISTS "PrinterAmsUnit_componentId_idx" ON "print-farm"."PrinterAmsUnit" ("componentId");
 
 -- Trigger BEFORE: tiene allineati componente e montaggi al seriale scritto sull'unità.
--- Seriale ignoto = niente da fare (non vuol dire AMS tolta). Chiusura prima dell'apertura,
+-- Seriale ignoto o segnaposto del firmware (vuoto, N/A, null, none, 0000) = niente da fare (non vuol dire AMS tolta).
+-- Su INSERT, se la posizione esiste già l'inserimento andrà in conflitto e diventerà un UPDATE (upsert della
+-- telemetria): si esce subito, ci pensa il trigger UPDATE con il suo WHEN. Chiusura prima dell'apertura,
 -- così uno scambio di posizione non viola gli indici unici parziali.
 CREATE OR REPLACE FUNCTION "print-farm".pf_ams_unit_component_sync() RETURNS trigger
 LANGUAGE plpgsql AS $$
@@ -74,7 +76,12 @@ DECLARE
   v_id     uuid;
   v_old    "print-farm"."ComponentType";
 BEGIN
-  IF v_serial IS NULL THEN
+  IF v_serial IS NULL OR v_serial ~* '^(n/?a|null|none|0+)$' THEN
+    RETURN NEW;
+  END IF;
+
+  IF TG_OP = 'INSERT' AND EXISTS (SELECT 1 FROM "print-farm"."PrinterAmsUnit" u
+                                  WHERE u."printerId" = NEW."printerId" AND u."amsId" = NEW."amsId") THEN
     RETURN NEW;
   END IF;
 
