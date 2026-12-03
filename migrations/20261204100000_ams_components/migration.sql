@@ -2,6 +2,9 @@
 -- tenuto da un trigger su "PrinterAmsUnit" (il backend non cambia).
 -- Solo tabelle, enum, una colonna nullable e trigger nuovi. Va applicata prima del deploy del client che la legge. Ripetibile.
 
+SET lock_timeout = '5s';
+BEGIN;
+
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
@@ -25,6 +28,8 @@ CREATE TABLE IF NOT EXISTS "print-farm"."Component" (
   CONSTRAINT "Component_pkey" PRIMARY KEY ("id")
 );
 CREATE UNIQUE INDEX IF NOT EXISTS "Component_serialNumber_key" ON "print-farm"."Component" ("serialNumber");
+ALTER TABLE "print-farm"."Component" ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON "print-farm"."Component" FROM anon, authenticated;
 
 -- Dove e quando un componente è stato montato. amsId NULL = posizione non nota (solo storico).
 CREATE TABLE IF NOT EXISTS "print-farm"."ComponentMount" (
@@ -50,12 +55,15 @@ CREATE UNIQUE INDEX IF NOT EXISTS "ComponentMount_open_position_key"
   ON "print-farm"."ComponentMount" ("printerId", "amsId") WHERE "unmountedAt" IS NULL AND "amsId" IS NOT NULL;
 CREATE INDEX IF NOT EXISTS "ComponentMount_printerId_mountedAt_idx"
   ON "print-farm"."ComponentMount" ("printerId", "mountedAt");
+ALTER TABLE "print-farm"."ComponentMount" ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON "print-farm"."ComponentMount" FROM anon, authenticated;
 
 -- Collegamento dall'unità AMS al suo componente (lo scrive il trigger).
 ALTER TABLE "print-farm"."PrinterAmsUnit" ADD COLUMN IF NOT EXISTS "componentId" UUID;
 DO $$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'PrinterAmsUnit_componentId_fkey') THEN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = '"print-farm"."PrinterAmsUnit"'::regclass
+                 AND conname = 'PrinterAmsUnit_componentId_fkey') THEN
     ALTER TABLE "print-farm"."PrinterAmsUnit"
       ADD CONSTRAINT "PrinterAmsUnit_componentId_fkey" FOREIGN KEY ("componentId")
       REFERENCES "print-farm"."Component" ("id") ON DELETE SET NULL ON UPDATE CASCADE;
@@ -66,14 +74,18 @@ CREATE INDEX IF NOT EXISTS "PrinterAmsUnit_componentId_idx" ON "print-farm"."Pri
 -- Backfill dei dati esistenti (una volta sola, ripetibile). Sta PRIMA dei trigger: l'UPDATE di "componentId" non li fa scattare
 -- (e non tocca seriale, modello, posizione o stampante). Stesso filtro "seriale ignoto" del trigger, su unità e su moduli.
 -- Appoggio: unità e moduli AMS con seriale valido, già normalizzati.
-DROP TABLE IF EXISTS pf_tmp_ams_units;
-DROP TABLE IF EXISTS pf_tmp_ams_modules;
+DROP TABLE IF EXISTS pg_temp.pf_tmp_ams_units;
+DROP TABLE IF EXISTS pg_temp.pf_tmp_ams_modules;
 
 CREATE TEMP TABLE pf_tmp_ams_units AS
 SELECT u."id", u."printerId", u."amsId", btrim(u."serialNumber") AS serial,
-       u."amsModel"::text::"print-farm"."ComponentType" AS "type", u."createdAt", u."updatedAt"
+       CASE u."amsModel"::text
+         WHEN 'AMS' THEN 'AMS' WHEN 'AMS_LITE' THEN 'AMS_LITE'
+         WHEN 'AMS_2_PRO' THEN 'AMS_2_PRO' WHEN 'AMS_HT' THEN 'AMS_HT'
+       END::"print-farm"."ComponentType" AS "type", u."createdAt", u."updatedAt"
 FROM "print-farm"."PrinterAmsUnit" u
-WHERE NULLIF(btrim(u."serialNumber"), '') IS NOT NULL
+WHERE u."amsModel"::text IN ('AMS', 'AMS_LITE', 'AMS_2_PRO', 'AMS_HT')
+  AND NULLIF(btrim(u."serialNumber"), '') IS NOT NULL
   AND btrim(u."serialNumber") !~* '^(n/?a|null|none|0+)$';
 
 -- Moduli AMS del firmware: n3f = AMS 2 Pro, n3s e ams_ht = AMS HT, ams = AMS, ams_f1 e ams_lite = AMS Lite.
@@ -156,8 +168,8 @@ FROM pf_tmp_ams_units u
 JOIN "print-farm"."Component" c ON c."serialNumber" = u.serial
 WHERE pu."id" = u."id" AND pu."componentId" IS DISTINCT FROM c."id";
 
-DROP TABLE pf_tmp_ams_units;
-DROP TABLE pf_tmp_ams_modules;
+DROP TABLE pg_temp.pf_tmp_ams_units;
+DROP TABLE pg_temp.pf_tmp_ams_modules;
 
 -- Trigger BEFORE: tiene allineati componente e montaggi al seriale scritto sull'unità.
 -- Seriale ignoto o segnaposto del firmware (vuoto, N/A, null, none, 0000) = niente da fare (non vuol dire AMS tolta).
@@ -168,11 +180,27 @@ CREATE OR REPLACE FUNCTION "print-farm".pf_ams_unit_component_sync() RETURNS tri
 LANGUAGE plpgsql AS $$
 DECLARE
   v_serial text := NULLIF(btrim(NEW."serialNumber"), '');
-  v_type   "print-farm"."ComponentType";
+  v_type   "print-farm"."ComponentType" := CASE NEW."amsModel"::text
+    WHEN 'AMS' THEN 'AMS' WHEN 'AMS_LITE' THEN 'AMS_LITE'
+    WHEN 'AMS_2_PRO' THEN 'AMS_2_PRO' WHEN 'AMS_HT' THEN 'AMS_HT'
+  END::"print-farm"."ComponentType";
   v_id     uuid;
   v_old    "print-farm"."ComponentType";
 BEGIN
   IF v_serial IS NULL OR v_serial ~* '^(n/?a|null|none|0+)$' THEN
+    RETURN NEW;
+  END IF;
+
+  -- Riga vecchia (l'AMS è stata spostata altrove e questa riga non è stata ripulita): seriale, posizione e stampante
+  -- non cambiano, quindi non si toccano montaggi e collegamento; al massimo si aggiorna il tipo del componente.
+  IF TG_OP = 'UPDATE'
+     AND NULLIF(btrim(OLD."serialNumber"), '') IS NOT DISTINCT FROM v_serial
+     AND OLD."amsId" IS NOT DISTINCT FROM NEW."amsId"
+     AND OLD."printerId" IS NOT DISTINCT FROM NEW."printerId" THEN
+    IF v_type IS NOT NULL THEN
+      UPDATE "print-farm"."Component" SET "type" = v_type, "updatedAt" = now()
+       WHERE "serialNumber" = v_serial AND "type" IS DISTINCT FROM v_type;
+    END IF;
     RETURN NEW;
   END IF;
 
@@ -181,15 +209,17 @@ BEGIN
     RETURN NEW;
   END IF;
 
-  v_type := NEW."amsModel"::text::"print-farm"."ComponentType";
-
   SELECT c.id, c."type" INTO v_id, v_old FROM "print-farm"."Component" c WHERE c."serialNumber" = v_serial;
   IF v_id IS NULL THEN
+    -- Modello non riconosciuto e componente nuovo: niente tipo, niente componente.
+    IF v_type IS NULL THEN
+      RETURN NEW;
+    END IF;
     INSERT INTO "print-farm"."Component" ("type", "serialNumber") VALUES (v_type, v_serial)
     ON CONFLICT ("serialNumber") DO NOTHING;
     SELECT c.id, c."type" INTO v_id, v_old FROM "print-farm"."Component" c WHERE c."serialNumber" = v_serial;
   END IF;
-  IF v_old IS DISTINCT FROM v_type THEN
+  IF v_type IS NOT NULL AND v_old IS DISTINCT FROM v_type THEN
     UPDATE "print-farm"."Component" SET "type" = v_type, "updatedAt" = now() WHERE id = v_id;
   END IF;
   NEW."componentId" := v_id;
@@ -241,3 +271,5 @@ CREATE TRIGGER pf_ams_unit_component_upd
 DROP TRIGGER IF EXISTS pf_ams_unit_component_del ON "print-farm"."PrinterAmsUnit";
 CREATE TRIGGER pf_ams_unit_component_del AFTER DELETE ON "print-farm"."PrinterAmsUnit"
   FOR EACH ROW EXECUTE FUNCTION "print-farm".pf_ams_unit_component_unmount();
+
+COMMIT;
