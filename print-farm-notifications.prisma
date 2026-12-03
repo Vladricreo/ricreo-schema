@@ -128,11 +128,44 @@ model PrintFarmNotificationPreference {
   email Boolean @default(false)
   push  Boolean @default(true)
 
+  /// Severità minima per la push di questo tipo (se `push`). La campanella usa
+  /// `enabled` + `minSeverity` (R-371, 03/12).
+  pushMinSeverity PrintFarmNotificationSeverity @default(INFO)
+
   createdAt DateTime @default(now()) @db.Timestamptz(6)
   updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
   @@unique([userId, type])
   @@index([userId])
+  @@schema("print-farm")
+}
+
+/// Pausa e orari di silenzio delle push Print Farm, per utente (R-371).
+/// Nessuna riga = default: niente pausa, niente silenzio.
+/// Fermano solo le push, il feed raccoglie comunque. Gli allarmi «stampa da guardare» e
+/// «runout non ripartito» (R-217) suonano sempre.
+model PrintFarmNotificationSettings {
+  userId Int  @id
+  user   User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  /// Push in pausa fino a questo momento.
+  pausedUntil DateTime? @db.Timestamptz(6)
+
+  quietHoursEnabled Boolean @default(false)
+  /// Inizio e fine del silenzio, in minuti dalla mezzanotte (ora di `timeZone`).
+  /// Se l'inizio è dopo la fine la fascia passa la mezzanotte.
+  quietStartMinute  Int     @default(1260)
+  quietEndMinute    Int     @default(420)
+  /// Giorni in cui il silenzio comincia: 0 = domenica … 6 = sabato.
+  quietDays         Int[]   @default([0, 1, 2, 3, 4, 5, 6])
+  timeZone          String  @default("Europe/Rome")
+
+  /// Gli errori (severità ERROR) arrivano anche in pausa o in silenzio.
+  criticalOverridesQuiet Boolean @default(true)
+
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
   @@schema("print-farm")
 }
 

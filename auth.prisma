@@ -80,6 +80,8 @@ model User {
   notificationRecipients NotificationRecipient[]
   /// Preferenze per categoria delle notifiche di sistema (`public."Notification"`).
   notificationPreferences NotificationPreference[]
+  /// Pausa, orari di silenzio e push delle Attività (Inventory).
+  notificationSettings    NotificationSettings?
   /// Dispositivi registrati per le notifiche push (Web Push), per app.
   pushSubscriptions       PushSubscription[]
 
@@ -89,6 +91,8 @@ model User {
   printFarmNotificationRecipients  PrintFarmNotificationRecipient[]
   /// Preferenze notifiche Print Farm per questo utente.
   printFarmNotificationPreferences PrintFarmNotificationPreference[]
+  /// Pausa e orari di silenzio delle push Print Farm.
+  printFarmNotificationSettings    PrintFarmNotificationSettings?
   /// Dispositivi (PWA) sottoscritti alle notifiche push Print Farm.
   printFarmPushSubscriptions       PrintFarmPushSubscription[]
 
