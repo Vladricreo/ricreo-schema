@@ -1,0 +1,140 @@
+-- Componenti AMS (04/12/2026), fase 1: ogni AMS ha un'identità per seriale e uno storico dei montaggi
+-- tenuto da un trigger su "PrinterAmsUnit" (il backend non cambia).
+-- Solo tabelle, enum, una colonna nullable e trigger nuovi. Va applicata prima del deploy del client che la legge. Ripetibile.
+
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
+                 WHERE n.nspname = 'print-farm' AND t.typname = 'ComponentType') THEN
+    CREATE TYPE "print-farm"."ComponentType" AS ENUM ('AMS', 'AMS_LITE', 'AMS_2_PRO', 'AMS_HT');
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
+                 WHERE n.nspname = 'print-farm' AND t.typname = 'ComponentMountSource') THEN
+    CREATE TYPE "print-farm"."ComponentMountSource" AS ENUM ('AUTO', 'BACKFILL');
+  END IF;
+END $$;
+
+-- Un pezzo fisico, identificato dal seriale.
+CREATE TABLE IF NOT EXISTS "print-farm"."Component" (
+  "id"           UUID                         NOT NULL DEFAULT gen_random_uuid(),
+  "type"         "print-farm"."ComponentType" NOT NULL,
+  "serialNumber" TEXT                         NOT NULL,
+  "firstSeenAt"  TIMESTAMPTZ(6)               NOT NULL DEFAULT now(),
+  "createdAt"    TIMESTAMPTZ(6)               NOT NULL DEFAULT now(),
+  "updatedAt"    TIMESTAMPTZ(6)               NOT NULL DEFAULT now(),
+  CONSTRAINT "Component_pkey" PRIMARY KEY ("id")
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "Component_serialNumber_key" ON "print-farm"."Component" ("serialNumber");
+
+-- Dove e quando un componente è stato montato. amsId NULL = posizione non nota (solo storico).
+CREATE TABLE IF NOT EXISTS "print-farm"."ComponentMount" (
+  "id"          UUID                               NOT NULL DEFAULT gen_random_uuid(),
+  "componentId" UUID                               NOT NULL,
+  "printerId"   UUID                               NOT NULL,
+  "amsId"       INTEGER,
+  "mountedAt"   TIMESTAMPTZ(6)                     NOT NULL,
+  "unmountedAt" TIMESTAMPTZ(6),
+  "source"      "print-farm"."ComponentMountSource" NOT NULL,
+  "createdAt"   TIMESTAMPTZ(6)                     NOT NULL DEFAULT now(),
+  CONSTRAINT "ComponentMount_pkey" PRIMARY KEY ("id"),
+  CONSTRAINT "ComponentMount_componentId_fkey" FOREIGN KEY ("componentId")
+    REFERENCES "print-farm"."Component" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT "ComponentMount_printerId_fkey" FOREIGN KEY ("printerId")
+    REFERENCES "print-farm"."Printer" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT "ComponentMount_range_check" CHECK ("unmountedAt" IS NULL OR "unmountedAt" >= "mountedAt")
+);
+-- Un componente ha al massimo un montaggio aperto; una posizione ha al massimo un montaggio aperto.
+CREATE UNIQUE INDEX IF NOT EXISTS "ComponentMount_open_component_key"
+  ON "print-farm"."ComponentMount" ("componentId") WHERE "unmountedAt" IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS "ComponentMount_open_position_key"
+  ON "print-farm"."ComponentMount" ("printerId", "amsId") WHERE "unmountedAt" IS NULL AND "amsId" IS NOT NULL;
+CREATE INDEX IF NOT EXISTS "ComponentMount_printerId_mountedAt_idx"
+  ON "print-farm"."ComponentMount" ("printerId", "mountedAt");
+
+-- Collegamento dall'unità AMS al suo componente (lo scrive il trigger).
+ALTER TABLE "print-farm"."PrinterAmsUnit" ADD COLUMN IF NOT EXISTS "componentId" UUID;
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'PrinterAmsUnit_componentId_fkey') THEN
+    ALTER TABLE "print-farm"."PrinterAmsUnit"
+      ADD CONSTRAINT "PrinterAmsUnit_componentId_fkey" FOREIGN KEY ("componentId")
+      REFERENCES "print-farm"."Component" ("id") ON DELETE SET NULL ON UPDATE CASCADE;
+  END IF;
+END $$;
+CREATE INDEX IF NOT EXISTS "PrinterAmsUnit_componentId_idx" ON "print-farm"."PrinterAmsUnit" ("componentId");
+
+-- Trigger BEFORE: tiene allineati componente e montaggi al seriale scritto sull'unità.
+-- Seriale ignoto = niente da fare (non vuol dire AMS tolta). Chiusura prima dell'apertura,
+-- così uno scambio di posizione non viola gli indici unici parziali.
+CREATE OR REPLACE FUNCTION "print-farm".pf_ams_unit_component_sync() RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE
+  v_serial text := NULLIF(btrim(NEW."serialNumber"), '');
+  v_type   "print-farm"."ComponentType";
+  v_id     uuid;
+  v_old    "print-farm"."ComponentType";
+BEGIN
+  IF v_serial IS NULL THEN
+    RETURN NEW;
+  END IF;
+
+  v_type := NEW."amsModel"::text::"print-farm"."ComponentType";
+
+  SELECT c.id, c."type" INTO v_id, v_old FROM "print-farm"."Component" c WHERE c."serialNumber" = v_serial;
+  IF v_id IS NULL THEN
+    INSERT INTO "print-farm"."Component" ("type", "serialNumber") VALUES (v_type, v_serial)
+    ON CONFLICT ("serialNumber") DO NOTHING;
+    SELECT c.id, c."type" INTO v_id, v_old FROM "print-farm"."Component" c WHERE c."serialNumber" = v_serial;
+  END IF;
+  IF v_old IS DISTINCT FROM v_type THEN
+    UPDATE "print-farm"."Component" SET "type" = v_type, "updatedAt" = now() WHERE id = v_id;
+  END IF;
+  NEW."componentId" := v_id;
+
+  IF EXISTS (SELECT 1 FROM "print-farm"."ComponentMount" m
+             WHERE m."componentId" = v_id AND m."unmountedAt" IS NULL
+               AND m."printerId" = NEW."printerId" AND m."amsId" IS NOT DISTINCT FROM NEW."amsId") THEN
+    RETURN NEW;
+  END IF;
+
+  UPDATE "print-farm"."ComponentMount" SET "unmountedAt" = now()
+   WHERE "componentId" = v_id AND "unmountedAt" IS NULL;
+  UPDATE "print-farm"."ComponentMount" SET "unmountedAt" = now()
+   WHERE "printerId" = NEW."printerId" AND "amsId" = NEW."amsId" AND "unmountedAt" IS NULL;
+  INSERT INTO "print-farm"."ComponentMount" ("componentId", "printerId", "amsId", "mountedAt", "source")
+  VALUES (v_id, NEW."printerId", NEW."amsId", now(), 'AUTO')
+  ON CONFLICT DO NOTHING;
+
+  RETURN NEW;
+END $$;
+
+-- Trigger AFTER DELETE: riga tolta = montaggio chiuso.
+CREATE OR REPLACE FUNCTION "print-farm".pf_ams_unit_component_unmount() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF OLD."componentId" IS NOT NULL THEN
+    UPDATE "print-farm"."ComponentMount" SET "unmountedAt" = now()
+     WHERE "componentId" = OLD."componentId" AND "printerId" = OLD."printerId"
+       AND "amsId" IS NOT DISTINCT FROM OLD."amsId" AND "unmountedAt" IS NULL;
+  END IF;
+  RETURN OLD;
+END $$;
+
+-- Il WHEN evita di eseguire la funzione sulla telemetria (l'UPDATE ogni pochi secondi che riscrive lo stesso seriale).
+DROP TRIGGER IF EXISTS pf_ams_unit_component_ins ON "print-farm"."PrinterAmsUnit";
+CREATE TRIGGER pf_ams_unit_component_ins BEFORE INSERT ON "print-farm"."PrinterAmsUnit"
+  FOR EACH ROW EXECUTE FUNCTION "print-farm".pf_ams_unit_component_sync();
+
+DROP TRIGGER IF EXISTS pf_ams_unit_component_upd ON "print-farm"."PrinterAmsUnit";
+CREATE TRIGGER pf_ams_unit_component_upd
+  BEFORE UPDATE OF "serialNumber", "amsModel", "amsId", "printerId" ON "print-farm"."PrinterAmsUnit"
+  FOR EACH ROW
+  WHEN (OLD."serialNumber" IS DISTINCT FROM NEW."serialNumber"
+     OR OLD."amsModel" IS DISTINCT FROM NEW."amsModel"
+     OR OLD."amsId" IS DISTINCT FROM NEW."amsId"
+     OR OLD."printerId" IS DISTINCT FROM NEW."printerId")
+  EXECUTE FUNCTION "print-farm".pf_ams_unit_component_sync();
+
+DROP TRIGGER IF EXISTS pf_ams_unit_component_del ON "print-farm"."PrinterAmsUnit";
+CREATE TRIGGER pf_ams_unit_component_del AFTER DELETE ON "print-farm"."PrinterAmsUnit"
+  FOR EACH ROW EXECUTE FUNCTION "print-farm".pf_ams_unit_component_unmount();

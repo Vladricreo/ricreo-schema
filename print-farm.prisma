@@ -709,6 +709,8 @@ model Printer {
   correctiveActions      MaintenanceCorrectiveAction[] @relation("PrinterCorrectiveActions")
   /// Registrazioni del traffico MQTT di questa stampante.
   mqttRecordings         MqttRecordingSession[]
+  /// Storico dei componenti (AMS) montati su questa stampante.
+  componentMounts        ComponentMount[]       @relation("PrinterComponentMounts")
 
   /// Scheda stampante per lo storico manutenzioni (A-406, 16/11).
   /// Data di acquisto: se manca la pagina mostra `createdAt` (quando è stata inserita).
@@ -887,6 +889,10 @@ model PrinterAmsUnit {
   /// Il backend tiene l'unità calda durante una stampa (non è asciugatura): fino a quando. Il rilevamento dei cicli esterni la salta (R-221).
   heatHoldUntil DateTime? @db.Timestamptz(6)
 
+  /// Componente fisico (AMS) identificato dal seriale; lo scrive il trigger, null se il seriale è ignoto.
+  componentId String?    @db.Uuid
+  component   Component? @relation(fields: [componentId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
   /// Slot AMS appartenenti a questa unità (relazione 1:N opzionale verso `PrinterAmsSlot.amsUnitId`).
   slots                 PrinterAmsSlot[]       @relation("AmsUnitSlots")
   /// Cicli JIT che occupano in esclusiva questa unità durante l'asciugatura.
@@ -899,6 +905,7 @@ model PrinterAmsUnit {
 
   @@unique([printerId, amsId])
   @@index([printerId])
+  @@index([componentId])
   @@schema("print-farm")
 }
 
