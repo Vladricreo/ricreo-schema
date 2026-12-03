@@ -63,6 +63,102 @@ BEGIN
 END $$;
 CREATE INDEX IF NOT EXISTS "PrinterAmsUnit_componentId_idx" ON "print-farm"."PrinterAmsUnit" ("componentId");
 
+-- Backfill dei dati esistenti (una volta sola, ripetibile). Sta PRIMA dei trigger: l'UPDATE di "componentId" non li fa scattare
+-- (e non tocca seriale, modello, posizione o stampante). Stesso filtro "seriale ignoto" del trigger, su unità e su moduli.
+-- Appoggio: unità e moduli AMS con seriale valido, già normalizzati.
+DROP TABLE IF EXISTS pf_tmp_ams_units;
+DROP TABLE IF EXISTS pf_tmp_ams_modules;
+
+CREATE TEMP TABLE pf_tmp_ams_units AS
+SELECT u."id", u."printerId", u."amsId", btrim(u."serialNumber") AS serial,
+       u."amsModel"::text::"print-farm"."ComponentType" AS "type", u."createdAt", u."updatedAt"
+FROM "print-farm"."PrinterAmsUnit" u
+WHERE NULLIF(btrim(u."serialNumber"), '') IS NOT NULL
+  AND btrim(u."serialNumber") !~* '^(n/?a|null|none|0+)$';
+
+-- Moduli AMS del firmware: n3f = AMS 2 Pro, n3s e ams_ht = AMS HT, ams = AMS, ams_f1 e ams_lite = AMS Lite.
+CREATE TEMP TABLE pf_tmp_ams_modules AS
+SELECT m."id", m."printerId", btrim(m."serialNumber") AS serial,
+       CASE split_part(m."name", '/', 1)
+         WHEN 'n3f' THEN 'AMS_2_PRO'
+         WHEN 'n3s' THEN 'AMS_HT'
+         WHEN 'ams_ht' THEN 'AMS_HT'
+         WHEN 'ams' THEN 'AMS'
+         ELSE 'AMS_LITE'
+       END::"print-farm"."ComponentType" AS "type",
+       CASE WHEN split_part(m."name", '/', 2) ~ '^[0-9]{1,3}$' AND split_part(m."name", '/', 2)::int < 128
+            THEN split_part(m."name", '/', 2)::int END AS "amsId",
+       m."isCurrent", m."firstSeenAt", m."removedAt"
+FROM "print-farm"."PrinterHardwareModule" m
+WHERE m."name" ~ '^(ams_ht|ams_f1|ams_lite|n3f|n3s|ams)/[0-9]+$'
+  AND NULLIF(btrim(m."serialNumber"), '') IS NOT NULL
+  AND btrim(m."serialNumber") !~* '^(n/?a|null|none|0+)$';
+
+-- Un componente per seriale. Tipo: modulo corrente con quel seriale, altrimenti unità, altrimenti modulo più recente.
+-- firstSeenAt: il minimo fra la prima vista dei moduli e la creazione dell'unità.
+INSERT INTO "print-farm"."Component" ("type", "serialNumber", "firstSeenAt")
+SELECT t."type", s.serial, s."firstSeenAt"
+FROM (
+  SELECT serial, min(seen) AS "firstSeenAt" FROM (
+    SELECT serial, "createdAt" AS seen FROM pf_tmp_ams_units
+    UNION ALL
+    SELECT serial, "firstSeenAt" AS seen FROM pf_tmp_ams_modules
+  ) a GROUP BY serial
+) s
+JOIN LATERAL (
+  SELECT x."type" FROM (
+    SELECT "type", 1 AS prio, "firstSeenAt" AS at FROM pf_tmp_ams_modules WHERE serial = s.serial AND "isCurrent"
+    UNION ALL
+    SELECT "type", 2, "updatedAt" FROM pf_tmp_ams_units WHERE serial = s.serial
+    UNION ALL
+    SELECT "type", 3, "firstSeenAt" FROM pf_tmp_ams_modules WHERE serial = s.serial
+  ) x
+  ORDER BY x.prio, x.at DESC
+  LIMIT 1
+) t ON true
+ON CONFLICT ("serialNumber") DO NOTHING;
+
+-- Montaggio aperto per ogni seriale presente su unità (se compare su più righe vale la più recente per updatedAt).
+-- mountedAt = prima vista del modulo con lo stesso seriale sulla stessa stampante, altrimenti creazione dell'unità.
+INSERT INTO "print-farm"."ComponentMount" ("componentId", "printerId", "amsId", "mountedAt", "source")
+SELECT c."id", u."printerId", u."amsId",
+       COALESCE((SELECT min(m."firstSeenAt") FROM pf_tmp_ams_modules m
+                 WHERE m.serial = u.serial AND m."printerId" = u."printerId"), u."createdAt"),
+       'BACKFILL'
+FROM (
+  SELECT DISTINCT ON (serial) * FROM pf_tmp_ams_units ORDER BY serial, "updatedAt" DESC, "id"
+) u
+JOIN "print-farm"."Component" c ON c."serialNumber" = u.serial
+WHERE NOT EXISTS (SELECT 1 FROM "print-farm"."ComponentMount" o
+                  WHERE o."componentId" = c."id" AND o."unmountedAt" IS NULL)
+ON CONFLICT DO NOTHING;
+
+-- Montaggio chiuso per ogni modulo AMS rimosso (posizione nota solo se l'indice del nome è < 128).
+INSERT INTO "print-farm"."ComponentMount" ("componentId", "printerId", "amsId", "mountedAt", "unmountedAt", "source")
+SELECT d."componentId", d."printerId", d."amsId", d."mountedAt", d."unmountedAt", 'BACKFILL'
+FROM (
+  SELECT DISTINCT ON (c."id", m."printerId", m."firstSeenAt")
+         c."id" AS "componentId", m."printerId", m."amsId", m."firstSeenAt" AS "mountedAt",
+         GREATEST(m."removedAt", m."firstSeenAt") AS "unmountedAt"
+  FROM pf_tmp_ams_modules m
+  JOIN "print-farm"."Component" c ON c."serialNumber" = m.serial
+  WHERE m."removedAt" IS NOT NULL
+  ORDER BY c."id", m."printerId", m."firstSeenAt", m."removedAt" DESC
+) d
+WHERE NOT EXISTS (SELECT 1 FROM "print-farm"."ComponentMount" x
+                  WHERE x."componentId" = d."componentId" AND x."printerId" = d."printerId"
+                    AND x."mountedAt" = d."mountedAt")
+ON CONFLICT DO NOTHING;
+
+-- Collegamento unità -> componente, per seriale.
+UPDATE "print-farm"."PrinterAmsUnit" pu SET "componentId" = c."id"
+FROM pf_tmp_ams_units u
+JOIN "print-farm"."Component" c ON c."serialNumber" = u.serial
+WHERE pu."id" = u."id" AND pu."componentId" IS DISTINCT FROM c."id";
+
+DROP TABLE pf_tmp_ams_units;
+DROP TABLE pf_tmp_ams_modules;
+
 -- Trigger BEFORE: tiene allineati componente e montaggi al seriale scritto sull'unità.
 -- Seriale ignoto o segnaposto del firmware (vuoto, N/A, null, none, 0000) = niente da fare (non vuol dire AMS tolta).
 -- Su INSERT, se la posizione esiste già l'inserimento andrà in conflitto e diventerà un UPDATE (upsert della
