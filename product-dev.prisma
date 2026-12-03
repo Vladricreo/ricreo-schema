@@ -86,6 +86,9 @@ model ProductDevItem {
   ean            String?
   sku            String?
   links          Json             @default("[]")
+  /// Corredi del prodotto (viti, guarnizioni, …): [{ id, name, quantity, itemId }].
+  /// `itemId` = inventory.Item scelto dall'inventario (solo lettura), null se scritto a mano.
+  kit            Json             @default("[]")
 
   /// Pubblicazione: bozza Crossplatform collegata e produzione per l'inventario.
   draftId          String?
@@ -126,6 +129,8 @@ model ProductDevFile {
   contentType  String?
   size         Int?
   caption      String?
+  /// Posizione tra i file del prodotto (crescente); a parità vale la data di caricamento.
+  sortOrder    Float              @default(0)
   uploadedById Int?
   createdAt    DateTime           @default(now()) @db.Timestamptz(6)
 
