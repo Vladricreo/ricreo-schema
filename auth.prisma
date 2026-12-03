@@ -91,6 +91,8 @@ model User {
   printFarmNotificationRecipients  PrintFarmNotificationRecipient[]
   /// Preferenze notifiche Print Farm per questo utente.
   printFarmNotificationPreferences PrintFarmNotificationPreference[]
+  /// Pausa e orari di silenzio delle push Print Farm.
+  printFarmNotificationSettings    PrintFarmNotificationSettings?
   /// Dispositivi (PWA) sottoscritti alle notifiche push Print Farm.
   printFarmPushSubscriptions       PrintFarmPushSubscription[]
 

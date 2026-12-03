@@ -1,0 +1,57 @@
+/// ============================================================================
+/// COMPONENTI - Schema "print-farm"
+/// Pezzi fisici identificati dal seriale (fase 1: le AMS) e storico dei montaggi.
+/// Mantenuti dal trigger su PrinterAmsUnit (migrations/20261204100000_ams_components).
+/// ============================================================================
+
+enum ComponentType {
+  AMS
+  AMS_LITE
+  AMS_2_PRO
+  AMS_HT
+
+  @@schema("print-farm")
+}
+
+enum ComponentMountSource {
+  AUTO
+  BACKFILL
+
+  @@schema("print-farm")
+}
+
+/// Un pezzo fisico, identificato dal seriale.
+model Component {
+  id           String        @id @default(uuid()) @db.Uuid
+  type         ComponentType
+  serialNumber String        @unique
+  firstSeenAt  DateTime      @default(now()) @db.Timestamptz(6)
+
+  mounts   ComponentMount[]
+  amsUnits PrinterAmsUnit[]
+
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  @@schema("print-farm")
+}
+
+/// Dove e quando un componente è stato montato. amsId null = posizione non nota (solo storico).
+/// Gli indici unici parziali sui montaggi aperti (unmountedAt null) sono solo nella migrazione.
+model ComponentMount {
+  id          String  @id @default(uuid()) @db.Uuid
+  componentId String  @db.Uuid
+  component   Component @relation(fields: [componentId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  printerId   String  @db.Uuid
+  printer     Printer @relation("PrinterComponentMounts", fields: [printerId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  amsId       Int?
+  mountedAt   DateTime  @db.Timestamptz(6)
+  unmountedAt DateTime? @db.Timestamptz(6)
+  source      ComponentMountSource
+
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([printerId, mountedAt])
+  @@schema("print-farm")
+}
