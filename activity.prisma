@@ -1,0 +1,130 @@
+/// Cronologia delle app Ricreo: chi usa l'app (sessioni) e chi ha fatto cosa (azioni).
+/// Schema `inventory`. Per ora scrive solo Inventory (`app = "inventory"`): la colonna
+/// `app` lascia spazio alle altre app sullo stesso DB senza migrazioni.
+
+/// Che dispositivo è (dal cookie del tablet condiviso e dallo user agent).
+enum AppDeviceKind {
+  /// Tablet con i profili ad avatar (cookie `ricreo_tablet`, R-149).
+  SHARED_TABLET
+  TABLET
+  PHONE
+  DESKTOP
+
+  @@schema("inventory")
+}
+
+/// Perché si è aperta una sessione.
+enum AppSessionStartReason {
+  /// Accesso con utente e password.
+  LOGIN
+  /// Tocco sul proprio avatar del tablet condiviso.
+  TABLET_SWITCH
+  /// Primo segno di vita dopo una pausa (pagina riaperta, tablet riacceso, sessione già attiva).
+  ACTIVITY
+
+  @@schema("inventory")
+}
+
+/// Perché si è chiusa una sessione.
+enum AppSessionEndReason {
+  /// «Esci» dal menu utente.
+  LOGOUT
+  /// Sul tablet condiviso è entrata un'altra persona.
+  TABLET_SWITCH
+  /// Sullo stesso dispositivo ha fatto login un altro utente.
+  OTHER_LOGIN
+  /// Nessun segno di vita per `APP_SESSION_IDLE_MINUTES`: finisce all'ultimo segno.
+  IDLE
+
+  @@schema("inventory")
+}
+
+/// Sessione d'uso di un'app: un tratto continuo in cui una persona usa l'app da un dispositivo.
+/// Si apre al primo segno di vita (login, tocco sull'avatar, una pagina usata) e si chiude
+/// con «Esci», con il cambio di persona sul dispositivo, o dopo `APP_SESSION_IDLE_MINUTES`
+/// senza segni di vita (in quel caso `endedAt = lastSeenAt`).
+/// Si scrive solo da `src/lib/activity/app-session.ts`.
+model AppSession {
+  id     String @id @default(uuid()) @db.Uuid
+  /// `RicreoApp.slug` dell'app (es. "inventory").
+  app    String @default("inventory")
+  userId Int
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  /// Id stabile del dispositivo (cookie `ricreo_device`, 400 giorni).
+  deviceId    String
+  deviceKind  AppDeviceKind @default(DESKTOP)
+  /// Nome leggibile del dispositivo al momento della sessione (es. «Tablet condiviso · Chrome»).
+  deviceLabel String?
+
+  startedAt   DateTime              @default(now()) @db.Timestamptz(6)
+  startReason AppSessionStartReason @default(ACTIVITY)
+  /// Ultimo segno di vita: un tocco, un tasto o una pagina aperta con la scheda visibile.
+  lastSeenAt  DateTime              @default(now()) @db.Timestamptz(6)
+  endedAt     DateTime?             @db.Timestamptz(6)
+  endReason   AppSessionEndReason?
+
+  /// Ultima pagina usata e quante pagine diverse sono state aperte.
+  lastPath  String?
+  pageViews Int     @default(0)
+
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  @@index([userId, startedAt(sort: Desc)], map: "AppSession_user_started")
+  @@index([deviceId, startedAt(sort: Desc)], map: "AppSession_device_started")
+  @@index([startedAt(sort: Desc)], map: "AppSession_started")
+  @@index([endedAt, lastSeenAt], map: "AppSession_open")
+  @@schema("inventory")
+}
+
+/// Chi ha fatto l'azione.
+enum ActivityActorKind {
+  /// Persona con una sessione (`actorUserId` valorizzato).
+  USER
+  /// Nessuna persona: cron, sync, automatismi.
+  SYSTEM
+
+  @@schema("inventory")
+}
+
+/// Azione registrata per la cronologia, per le cose che non hanno già un registro con l'autore
+/// (movimenti, diario di assemblaggio, controlli qualità li legge la cronologia dalle loro tabelle).
+/// `area` e `action` sono stringhe (elenco in `src/lib/activity/catalog.ts`): aggiungere
+/// un'azione non richiede una migrazione. Si scrive solo da `src/lib/activity/record.ts`.
+model ActivityEvent {
+  id          String            @id @default(uuid()) @db.Uuid
+  createdAt   DateTime          @default(now()) @db.Timestamptz(6)
+  app         String            @default("inventory")
+  actorKind   ActivityActorKind @default(USER)
+  /// `User.id` di chi ha agito (nessuna FK: la riga resta anche se l'utente viene tolto).
+  actorUserId Int?
+  /// Nome al momento dell'azione.
+  actorName   String?
+  /// Sessione e dispositivo da cui è partita l'azione, se noti.
+  sessionId   String?           @db.Uuid
+  deviceId    String?
+  /// ORDERS, ASSEMBLY, PURCHASING, ITEMS, SETTINGS, USERS, …
+  area        String
+  /// Es. production-order.create, assembly-order.update.
+  action      String
+  /// Frase breve in italiano, già pronta da mostrare.
+  title       String
+  /// Tipo e id dell'oggetto (es. production-order + uuid), per la cronologia di un oggetto.
+  entityType  String?
+  entityId    String?
+  /// Nome dell'oggetto al momento dell'azione (es. «Ordine #2079 · CER-VW-TIG»).
+  entityLabel String?
+  /// Elenco `{ field, label, before?, after? }`.
+  changes     Json?
+  /// Dati extra dell'azione.
+  data        Json?
+  /// Pagina dell'app dove rivedere l'oggetto.
+  url         String?
+
+  @@index([createdAt(sort: Desc)], map: "ActivityEvent_created")
+  @@index([actorUserId, createdAt(sort: Desc)], map: "ActivityEvent_actor")
+  @@index([entityType, entityId, createdAt(sort: Desc)], map: "ActivityEvent_entity")
+  @@index([area, createdAt(sort: Desc)], map: "ActivityEvent_area")
+  @@schema("inventory")
+}

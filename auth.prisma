@@ -155,6 +155,9 @@ model User {
   qualityReworksFixed       QualityCheck[]           @relation("QualityCheckReworkFixedBy")
   qualityPinLock            QualityPinLock?          @relation("QualityPinLockUser")
 
+  /// Sessioni d'uso delle app (cronologia, `AppSession`).
+  appSessions AppSession[]
+
   @@index([isActive]) /// Indice pratico per filtri frequenti
   @@schema("public") ///  la tabella degli utenti
 }

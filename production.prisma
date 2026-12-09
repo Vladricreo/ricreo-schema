@@ -220,6 +220,10 @@ model AssemblyOperation {
   operatorId Int
   operator   User @relation(fields: [operatorId], references: [id])
 
+  /// Dispositivo da cui è partita la sessione (cookie `ricreo_device`, vedi `AppSession`).
+  /// Serve alla cronologia per vedere chi altro usava lo stesso tablet col timer aperto.
+  deviceId String?
+
   // --- TEMPI ---
   startedAt       DateTime  @default(now()) @db.Timestamptz(6)
   endedAt         DateTime? @db.Timestamptz(6)
