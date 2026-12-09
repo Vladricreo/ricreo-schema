@@ -44,3 +44,7 @@ CREATE INDEX "FarmAiAdvice_status_completedAt_idx" ON "print-farm"."FarmAiAdvice
 
 COMMENT ON TABLE "print-farm"."FarmAiAdvice" IS
   'Consigli AI della Panoramica: un calcolo per riga (numeri inviati, risposta, costo). Solo admin, lanciati a mano.';
+
+-- RLS come le tabelle sorelle: l'app legge e scrive solo dal server con Prisma.
+ALTER TABLE "print-farm"."FarmAiAdvice" ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON "print-farm"."FarmAiAdvice" FROM anon, authenticated;
