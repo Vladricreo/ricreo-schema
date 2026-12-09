@@ -265,3 +265,36 @@ model AiPromptConfig {
   @@map("AiPromptConfig")
   @@schema("inventory")
 }
+
+/// Giri dei Consigli AI della dashboard admin (R-415): dati inviati, risposta, costo. Un solo
+/// giro RUNNING per `kind` (indice unico parziale nella migrazione). Nessun nome va a OpenAI:
+/// `startedByName` serve solo alla scheda.
+model AiAdviceRun {
+  id            String    @id @default(uuid()) @db.Uuid
+  /// Tipo di consiglio: oggi solo "dashboard".
+  kind          String    @default("dashboard")
+  /// RUNNING | COMPLETED | ERROR (check nella migrazione).
+  status        String
+  startedAt     DateTime  @default(now()) @db.Timestamptz(6)
+  startedById   Int?
+  startedByName String?
+  completedAt   DateTime? @db.Timestamptz(6)
+  /// Messaggio d'errore leggibile (max 1000 caratteri).
+  error         String?
+  /// Risposta del modello (AdviceResult).
+  result        Json?
+  /// Dati inviati al modello (AdviceData), per rileggerli.
+  dataSent      Json?
+  /// SHA-256 di dati, istruzioni, modello e reasoning: salta i ricalcoli uguali.
+  fingerprint   String?
+  model         String
+  reasoning     String
+  /// Token: { input, inputCache, output, reasoning }.
+  usage         Json?
+  costUsd       Decimal?  @db.Decimal(10, 4)
+  durationMs    Int?
+
+  @@index([kind, startedAt(sort: Desc)])
+  @@map("AiAdviceRun")
+  @@schema("inventory")
+}
