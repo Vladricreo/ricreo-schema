@@ -469,6 +469,8 @@ model PrintRun {
   @@index([spoolId])
   @@index([status])
   @@index([startedAt])
+  /// Finestre «ultimi N giorni» di Validazione dati e panoramica.
+  @@index([finishedAt])
   /// Serie di fallimenti stampante × job: legge le ultime 2 run concluse invece di tutte quelle della stampante.
   @@index([printerId, productionJobId, finishedAt(sort: Desc)])
   @@schema("print-farm")
@@ -1208,6 +1210,9 @@ model PrinterLogs {
 
   @@index([printerId])
   @@index([occurredAt])
+  /// C'è anche l'indice parziale `PrinterLogs_printerId_occurredAt_open_idx`
+  /// (printerId, occurredAt DESC) WHERE fixedAt IS NULL, solo in SQL
+  /// (migrazione 20261209120000_pf_perf_indexes): errori aperti per stampante.
   @@schema("print-farm")
 }
 
@@ -1970,6 +1975,8 @@ model PrinterFilamentLoad {
   @@index([printerId])
   @@index([loadedByUserId])
   @@index([loadedAt])
+  /// Ultimi montaggi di una bobina (preparazione, prenotazioni).
+  @@index([spoolId, loadedAt(sort: Desc)])
   @@schema("print-farm")
 }
 
