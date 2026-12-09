@@ -1,0 +1,60 @@
+/// ============================================================================
+/// CONSIGLI AI DELLA PANORAMICA - Schema "print-farm"
+/// Un calcolo per riga: numeri della farm inviati a OpenAI e consigli ricevuti.
+/// Creati da migrations/20261210140000_pf_farm_ai_advice (Print Farm, 09/12).
+/// ============================================================================
+
+/// Calcolo dei «Consigli AI» della Panoramica (solo admin), lanciato a mano.
+/// Le righe `done` sono lo storico; l'ultima `done` è il risultato mostrato.
+model FarmAiAdvice {
+  id String @id @default(uuid()) @db.Uuid
+
+  /// `running` mentre OpenAI risponde, poi `done` o `error` (check nella migrazione).
+  status String
+
+  /// 1 mentre il calcolo è in corso, null dopo: l'indice unico ammette un solo
+  /// calcolo in corso alla volta (due admin che premono insieme).
+  runningSlot Int? @unique
+
+  /// sha256 di dati (senza la situazione «adesso») + prompt + modello + reasoning + tetto:
+  /// uguale all'ultimo calcolo riuscito = stessa domanda, non si ripaga.
+  fingerprint String
+
+  /// Risposta del modello (JSON strict: sintesi, salute, operativo, …), null finché non arriva.
+  result Json?
+
+  /// Il JSON dei numeri inviato al modello.
+  dataSent Json
+
+  /// Modello OpenAI usato (es. `gpt-6-sol`).
+  model String
+  /// Livello di reasoning inviato; null = parametro non inviato.
+  reasoningEffort String?
+  /// Tetto dei token di risposta (reasoning compreso) usato per la chiamata.
+  maxOutputTokens Int
+
+  /// Token della chiamata (il reasoning è compreso nell'output).
+  inputTokens       Int?
+  cachedInputTokens Int?
+  outputTokens      Int?
+  reasoningTokens   Int?
+
+  /// Costo stimato dal listino in codice (`lib/farm-advice/pricing.ts`), null per modelli sconosciuti.
+  costUsd Decimal? @db.Decimal(10, 4)
+
+  /// Durata della chiamata in millisecondi.
+  durationMs Int?
+
+  /// Messaggio leggibile se `status = error` (max 1000 caratteri).
+  error String?
+
+  /// `User.id` di chi ha lanciato il calcolo (nessuna FK: resta anche se l'utente sparisce).
+  startedByUserId Int?
+
+  startedAt   DateTime  @default(now()) @db.Timestamptz(6)
+  completedAt DateTime? @db.Timestamptz(6)
+
+  @@index([status, completedAt(sort: Desc)])
+  @@map("FarmAiAdvice")
+  @@schema("print-farm")
+}
