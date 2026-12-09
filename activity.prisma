@@ -9,6 +9,12 @@ enum AppDeviceKind {
   TABLET
   PHONE
   DESKTOP
+  /// Tablet kiosk del Print Farm (corridoio, stampanti).
+  KIOSK
+  /// Canale vocale del Print Farm.
+  VOICE
+  /// Plugin dello slicer del Print Farm.
+  SLICER
 
   @@schema("inventory")
 }
@@ -84,6 +90,12 @@ enum ActivityActorKind {
   USER
   /// Nessuna persona: cron, sync, automatismi.
   SYSTEM
+  /// Tablet kiosk del Print Farm, senza persona identificata.
+  KIOSK
+  /// Comando vocale del Print Farm.
+  VOICE
+  /// Plugin dello slicer del Print Farm.
+  SLICER
 
   @@schema("inventory")
 }
@@ -122,9 +134,40 @@ model ActivityEvent {
   /// Pagina dell'app dove rivedere l'oggetto.
   url         String?
 
+  /// Print Farm: stampante coinvolta (nessuna FK: la riga resta anche se la stampante viene tolta).
+  printerId String? @db.Uuid
+  /// Print Farm: false se l'azione è fallita.
+  ok        Boolean @default(true)
+  /// Print Farm: messaggio d'errore, se `ok` è false.
+  error     String?
+  /// Print Farm: da dove arriva la riga (`live`, `backend`, `backfill`).
+  source    String? @db.VarChar(16)
+  /// Print Farm: chiave di idempotenza, evita righe doppie su ritentativi e ripassi.
+  eventKey  String? @unique
+
   @@index([createdAt(sort: Desc)], map: "ActivityEvent_created")
   @@index([actorUserId, createdAt(sort: Desc)], map: "ActivityEvent_actor")
   @@index([entityType, entityId, createdAt(sort: Desc)], map: "ActivityEvent_entity")
   @@index([area, createdAt(sort: Desc)], map: "ActivityEvent_area")
+  @@index([printerId, createdAt(sort: Desc)], map: "ActivityEvent_printer")
+  @@index([sessionId], map: "ActivityEvent_session")
+  @@schema("inventory")
+}
+
+/// Anagrafica dei dispositivi del Print Farm: l'id è il cookie del dispositivo (testo, come
+/// `deviceId` di sessioni e azioni) e collega gli id dei canali kiosk, voce e slicer.
+model AppDevice {
+  id             String        @id
+  app            String        @default("print-farm")
+  /// Nome leggibile (es. «Tablet corridoio»).
+  name           String?
+  kind           AppDeviceKind @default(DESKTOP)
+  userAgent      String?
+  voiceDeviceId  String?       @unique
+  kioskDeviceId  String?       @unique
+  slicerDeviceId String?       @unique
+  firstSeenAt    DateTime      @default(now()) @db.Timestamptz(6)
+  lastSeenAt     DateTime      @default(now()) @db.Timestamptz(6)
+
   @@schema("inventory")
 }
