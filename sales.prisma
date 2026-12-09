@@ -123,8 +123,6 @@ model AmazonProduct {
   /// Righe ordini Amazon collegate a questo AmazonProduct (collegamento opzionale da `AmazonOrderItem.amazonProductId`).
   amazonOrderItems  AmazonOrderItem[]
 
-  @@index([productItemId])
-  @@index([skuId])
   @@schema("inventory")
 }
 
@@ -146,6 +144,7 @@ model AmazonSalesData {
   @@unique([fbaProductId, date])
   @@index([fbaProductId])
   @@index([amazonOrderId])
+  @@index([date])
   @@schema("inventory")
 }
 
