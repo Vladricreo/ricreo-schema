@@ -326,3 +326,27 @@ view VPfFilePrinterModelHint {
   @@map("v_pf_file_printer_model_hints")
   @@schema("print_farm_views")
 }
+
+/// Tempo dagli accessi: una riga per unità di lavoro (swap/runout concluso o gruppo
+/// di scarico) con la quota della permanenza su pagina che le spetta. Nessuna
+/// finestra di date: filtrare su `unitDate`. Migrazione 20261210160000.
+view VPfAccessWorkUnit {
+  /// Trigger della sessione (SWAP, RUNOUT, MISMATCH, MANUAL) oppure HARVEST.
+  kind      String
+  /// Id della FilamentSwapSession, o della prima PrinterHarvest del gruppo (uuid distinti).
+  unitId    String    @unique @map("unitId")
+  userId    Int       @map("userId")
+  printerId String    @map("printerId") @db.Uuid
+  /// finishedAt della sessione, o prima harvestedAt del gruppo.
+  unitDate  DateTime  @map("unitDate") @db.Timestamptz(6)
+  deviceId  String?   @map("deviceId")
+  /// Istante usato per l'abbinamento alla permanenza (null = nessun evento).
+  at        DateTime? @db.Timestamptz(6)
+  /// Permanenza abbinata (null = non misurata).
+  visitId   String?   @map("visitId") @db.Uuid
+  /// Secondi attribuiti all'unità (null = non misurata).
+  seconds   Decimal?
+
+  @@map("v_pf_access_work_unit")
+  @@schema("print_farm_views")
+}
