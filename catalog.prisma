@@ -252,6 +252,11 @@ model Product {
   /// i pezzi entrati nella fase da questo momento (R-278, 23/11/2026).
   installationGuideSince DateTime? @db.Timestamptz(6)
 
+  /// Qualità estetica accettabile (R-431, 10/12/2026): 1 Base, 2 Discreto, 3 Buono,
+  /// 4 Perfetto. Solo indicazione per chi assembla (barra nell'intestazione
+  /// dell'assemblaggio); non cambia i controlli qualità.
+  acceptableQualityLevel Int @default(4) @db.SmallInt
+
   // Campi per ottimizzazione dinamica (Velocity)
   averageDailySales    Decimal?  @db.Decimal(12, 2)
   suggestedMinStock    Int?
