@@ -171,3 +171,23 @@ model AppDevice {
 
   @@schema("inventory")
 }
+
+/// Tempo passato su una pagina del Print Farm: un tratto continuo di una persona su un
+/// dispositivo, dal battito degli accessi. Serve a dividere il tempo tra swap, runout e
+/// scarichi. Nessuna FK su `userId` (come `ActivityEvent`): la riga resta se l'utente sparisce.
+model AppPageVisit {
+  id         String   @id @default(uuid()) @db.Uuid
+  app        String   @default("print-farm")
+  userId     Int
+  deviceId   String
+  /// Accesso (`AppSession`) in cui è avvenuta la visita, se noto.
+  accessId   String?  @db.Uuid
+  path       String
+  startedAt  DateTime @db.Timestamptz(6)
+  lastSeenAt DateTime @db.Timestamptz(6)
+
+  @@index([userId, startedAt(sort: Desc)], map: "AppPageVisit_user_started")
+  @@index([deviceId, lastSeenAt(sort: Desc)], map: "AppPageVisit_device_last")
+  @@index([lastSeenAt], map: "AppPageVisit_last")
+  @@schema("inventory")
+}
