@@ -26,28 +26,44 @@ CREATE SCHEMA IF NOT EXISTS "print_farm_views";
 CREATE OR REPLACE VIEW "print_farm_views"."v_pf_access_work_unit"
 WITH (security_invoker = true) AS
 WITH swap_units AS (
-  -- Swap/runout conclusi e non abbandonati; at = ultimo swap.mount/swap.conclude
-  -- della stessa persona sulla stessa stampante dentro la sessione.
+  -- Swap/runout conclusi e non abbandonati. Eventi swap.mount/swap.conclude
+  -- della stessa persona sulla stessa stampante tra startedAt e finishedAt
+  -- + 10 min (lo SWAP si chiude allo step «sostituisci», «concludi» arriva
+  -- dopo). at = evento più recente; deviceId = evento più recente con
+  -- dispositivo noto.
   SELECT
     s."trigger"::TEXT AS "kind",
     s."id"::TEXT AS "unitId",
     s."operatorUserId" AS "userId",
     s."printerId",
     s."finishedAt" AS "unitDate",
-    ev."deviceId",
-    ev."createdAt" AS "at"
+    dev."deviceId",
+    ev."createdAt" AS "at",
+    ev."createdAt" AS "endAt"
   FROM "print-farm"."FilamentSwapSession" s
   LEFT JOIN LATERAL (
-    SELECT e."deviceId", e."createdAt"
+    SELECT e."createdAt"
     FROM "inventory"."ActivityEvent" e
     WHERE e."actorUserId" = s."operatorUserId"
       AND e."app" = 'print-farm'
       AND e."action" IN ('swap.mount', 'swap.conclude')
       AND e."printerId" = s."printerId"
-      AND e."createdAt" BETWEEN s."startedAt" AND s."finishedAt"
-    ORDER BY e."createdAt" DESC
+      AND e."createdAt" BETWEEN s."startedAt" AND s."finishedAt" + INTERVAL '10 minutes'
+    ORDER BY e."createdAt" DESC, e."id"
     LIMIT 1
   ) ev ON TRUE
+  LEFT JOIN LATERAL (
+    SELECT e."deviceId"
+    FROM "inventory"."ActivityEvent" e
+    WHERE e."actorUserId" = s."operatorUserId"
+      AND e."app" = 'print-farm'
+      AND e."action" IN ('swap.mount', 'swap.conclude')
+      AND e."printerId" = s."printerId"
+      AND e."createdAt" BETWEEN s."startedAt" AND s."finishedAt" + INTERVAL '10 minutes'
+      AND e."deviceId" IS NOT NULL
+    ORDER BY e."createdAt" DESC, e."id"
+    LIMIT 1
+  ) dev ON TRUE
   WHERE s."finishedAt" IS NOT NULL
     AND NOT s."abandoned"
 ),
@@ -75,33 +91,43 @@ harvest_grouped AS (
     ) AS "grp"
   FROM harvest_marked m
 ),
-harvest_first AS (
-  SELECT DISTINCT ON (g."userId", g."printerId", g."grp")
-    g."id", g."userId", g."printerId", g."harvestedAt"
+harvest_groups AS (
+  -- Un gruppo: id e ora della prima riga, ora dell'ultima.
+  SELECT
+    (ARRAY_AGG(g."id" ORDER BY g."harvestedAt", g."id"))[1] AS "id",
+    g."userId",
+    g."printerId",
+    MIN(g."harvestedAt") AS "firstAt",
+    MAX(g."harvestedAt") AS "lastAt"
   FROM harvest_grouped g
-  ORDER BY g."userId", g."printerId", g."grp", g."harvestedAt", g."id"
+  GROUP BY g."userId", g."printerId", g."grp"
 ),
 harvest_units AS (
-  -- Gruppo di scarico; deviceId dall'evento HARVEST della stessa persona più
-  -- vicino alla prima riga, entro 30 s.
+  -- Gruppo di scarico; deviceId dall'evento HARVEST della stessa persona (e
+  -- stampante, se l'evento la porta) più vicino alla prima riga, entro 30 s,
+  -- solo eventi con dispositivo noto. at = prima riga (abbinamento); endAt =
+  -- ultima riga (allunga la permanenza).
   SELECT
     'HARVEST'::TEXT AS "kind",
     f."id"::TEXT AS "unitId",
     f."userId",
     f."printerId",
-    f."harvestedAt" AS "unitDate",
+    f."firstAt" AS "unitDate",
     ev."deviceId",
-    f."harvestedAt" AS "at"
-  FROM harvest_first f
+    f."firstAt" AS "at",
+    f."lastAt" AS "endAt"
+  FROM harvest_groups f
   LEFT JOIN LATERAL (
     SELECT e."deviceId"
     FROM "inventory"."ActivityEvent" e
     WHERE e."actorUserId" = f."userId"
       AND e."app" = 'print-farm'
       AND e."area" = 'HARVEST'
-      AND e."createdAt" BETWEEN f."harvestedAt" - INTERVAL '30 seconds'
-                            AND f."harvestedAt" + INTERVAL '30 seconds'
-    ORDER BY ABS(EXTRACT(EPOCH FROM (e."createdAt" - f."harvestedAt")))
+      AND (e."printerId" IS NULL OR e."printerId" = f."printerId")
+      AND e."deviceId" IS NOT NULL
+      AND e."createdAt" BETWEEN f."firstAt" - INTERVAL '30 seconds'
+                            AND f."firstAt" + INTERVAL '30 seconds'
+    ORDER BY ABS(EXTRACT(EPOCH FROM (e."createdAt" - f."firstAt"))), e."id"
     LIMIT 1
   ) ev ON TRUE
 ),
@@ -128,7 +154,7 @@ matched AS (
       AND pv."startedAt" <= u."at"
       AND u."at" <= pv."lastSeenAt" + INTERVAL '60 seconds'
       AND (u."deviceId" IS NULL OR pv."deviceId" = u."deviceId")
-    ORDER BY pv."lastSeenAt" DESC
+    ORDER BY pv."lastSeenAt" DESC, pv."id"
     LIMIT 1
   ) v ON TRUE
 )
@@ -143,7 +169,7 @@ SELECT
   m."visitId",
   CASE WHEN m."visitId" IS NULL THEN NULL ELSE
     EXTRACT(EPOCH FROM (
-      GREATEST(m."visitLastSeenAt", MAX(m."at") OVER (PARTITION BY m."visitId"))
+      GREATEST(m."visitLastSeenAt", MAX(m."endAt") OVER (PARTITION BY m."visitId"))
       - m."visitStartedAt"
     )) / COUNT(*) OVER (PARTITION BY m."visitId")
   END::NUMERIC AS "seconds"
