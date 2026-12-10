@@ -16,7 +16,8 @@
 --   unitDate  finishedAt della sessione, o prima harvestedAt del gruppo
 --   at        istante dell'unità usato per l'abbinamento (null = nessun evento)
 --   deviceId  dispositivo dell'evento, se noto
---   visitId   permanenza abbinata (null = non misurata)
+--   visitId   permanenza abbinata (null = non misurata, anche se la
+--             permanenza dura meno di 15 s)
 --   seconds   secondi attribuiti all'unità (null = non misurata)
 --
 -- Solo vista nuova: nessun effetto sulle altre app.
@@ -139,6 +140,7 @@ units AS (
 matched AS (
   -- Permanenza della stessa persona che contiene l'unità (fino a 60 s dopo
   -- l'ultimo battito), sullo stesso dispositivo se noto; la più recente.
+  -- Limite inferiore di 12 h sull'inizio: il costo non cresce con lo storico.
   SELECT
     u.*,
     v."id" AS "visitId",
@@ -152,6 +154,7 @@ matched AS (
       AND pv."userId" = u."userId"
       AND pv."app" = 'print-farm'
       AND pv."startedAt" <= u."at"
+      AND pv."startedAt" >= u."at" - INTERVAL '12 hours'
       AND u."at" <= pv."lastSeenAt" + INTERVAL '60 seconds'
       AND (u."deviceId" IS NULL OR pv."deviceId" = u."deviceId")
     ORDER BY pv."lastSeenAt" DESC, pv."id"
@@ -159,21 +162,29 @@ matched AS (
   ) v ON TRUE
 )
 SELECT
-  m."kind",
-  m."unitId",
-  m."userId",
-  m."printerId",
-  m."unitDate",
-  m."deviceId",
-  m."at",
-  m."visitId",
-  CASE WHEN m."visitId" IS NULL THEN NULL ELSE
+  d."kind",
+  d."unitId",
+  d."userId",
+  d."printerId",
+  d."unitDate",
+  d."deviceId",
+  d."at",
+  d."visitId",
+  -- Permanenza sotto i 15 s: non misurata (dopo uno standby il tocco di conferma
+  -- apre una permanenza di pochi secondi che conterebbe ~0 s per uno swap lungo).
+  CASE WHEN d."visitId" IS NULL OR d."visitSeconds" < 15 THEN NULL
+    ELSE d."visitSeconds" / d."visitUnits"
+  END::NUMERIC AS "seconds"
+FROM (
+  SELECT
+    m.*,
     EXTRACT(EPOCH FROM (
       GREATEST(m."visitLastSeenAt", MAX(m."endAt") OVER (PARTITION BY m."visitId"))
       - m."visitStartedAt"
-    )) / COUNT(*) OVER (PARTITION BY m."visitId")
-  END::NUMERIC AS "seconds"
-FROM matched m;
+    )) AS "visitSeconds",
+    COUNT(*) OVER (PARTITION BY m."visitId") AS "visitUnits"
+  FROM matched m
+) d;
 
 -- Stessi permessi delle altre viste di print_farm_views (nessun GRANT): la
 -- leggono il proprietario (app Print Farm) e le funzioni security definer di
