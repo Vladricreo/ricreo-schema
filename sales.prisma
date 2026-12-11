@@ -23,8 +23,13 @@ model Sku {
   /// Quale misura del pacco va in verticale sullo scaffale (il lato a terra è
   /// formato dalle altre due). Null = automatico: il verso che ne tiene di più.
   shelfUpAxis              BoxUpAxis?
+  /// Calcolato dal DB, in sola lettura (R-437): true se il packaging del prodotto
+  /// ha una riga di classe SECONDARY assegnata a questo SKU o a tutti gli SKU.
+  /// Trigger `sku_secondary_guard` e `product_package_secondary_refresh`.
   requiresSecondaryPackage Boolean            @default(false)
-  finalStageType           AssemblyStageType  @default(SECOND_STAGE) // stato del prodotto effettivamente finito se ha bisogno del packaging primario o secondario di default: prodotto finito con packaging primario e secondario
+  /// Calcolato dal DB insieme a `requiresSecondaryPackage` (R-437): SECOND_STAGE
+  /// con il secondario, FIRST_STAGE senza.
+  finalStageType           AssemblyStageType  @default(SECOND_STAGE)
   locationId               String?            @db.Uuid
   location                 WarehouseLocation? @relation(fields: [locationId], references: [id], onDelete: SetNull, onUpdate: Cascade)
   ean                      String?
