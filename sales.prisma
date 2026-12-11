@@ -27,8 +27,7 @@ model Sku {
   /// prodotto ha una riga di classe SECONDARY assegnata a questo SKU o a tutti
   /// gli SKU (lo SKU "ha il secondario"), altrimenti FIRST_STAGE.
   /// Trigger `sku_secondary_guard` e `product_package_secondary_refresh`.
-  /// La vecchia colonna `requiresSecondaryPackage` resta nel DB finché tutte le
-  /// app non sono ridistribuite col client rigenerato, poi si toglie.
+  /// La vecchia colonna `requiresSecondaryPackage` non c'è più (A-766).
   finalStageType           AssemblyStageType  @default(SECOND_STAGE)
   locationId               String?            @db.Uuid
   location                 WarehouseLocation? @relation(fields: [locationId], references: [id], onDelete: SetNull, onUpdate: Cascade)
