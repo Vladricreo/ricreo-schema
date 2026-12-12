@@ -156,6 +156,9 @@ model SourceProject {
   /// Job di slicing originati da questo progetto.
   sliceJobs SliceJob[]
 
+  /// Piatti generati dal costruttore automatico (R-443).
+  plateLayouts PlateLayout[]
+
   @@index([productId])
   @@index([status])
   @@index([previousVersionId])
@@ -222,8 +225,9 @@ model SliceJob {
   sourceProject   SourceProject @relation(fields: [sourceProjectId], references: [id], onDelete: Cascade, onUpdate: Cascade)
 
   /// Piatto del progetto sorgente (FK forte per integrità mapping piatto->parte).
-  sourcePlateId String             @db.Uuid
-  sourcePlate   SourceProjectPlate @relation("SourceProjectPlateSliceJobs", fields: [sourcePlateId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  /// Null per i job del costruttore automatico: il piatto è `plateLayout`.
+  sourcePlateId String?             @db.Uuid
+  sourcePlate   SourceProjectPlate? @relation("SourceProjectPlateSliceJobs", fields: [sourcePlateId], references: [id], onDelete: Cascade, onUpdate: Cascade)
 
   /// Numero piatto (denormalizzato per filtri rapidi).
   plateNumber Int
@@ -261,6 +265,11 @@ model SliceJob {
   /// Tipo piatto Orca/Bambu da passare a `--curr-bed-type` (es. "Textured PEI Plate").
   bedType String?
 
+  /// Piatto generato dal costruttore automatico (R-443): lo slicing usa il 3MF della ricetta,
+  /// con arrange/orient spenti, e il file risultante nasce TESTING.
+  plateLayoutId String?      @db.Uuid
+  plateLayout   PlateLayout? @relation(fields: [plateLayoutId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
   /// Stato corrente del job.
   status SliceJobStatus @default(PENDING)
 
@@ -290,8 +299,81 @@ model SliceJob {
   @@index([sourcePlateId])
   @@index([productPartId])
   @@index([printerModelId])
+  @@index([plateLayoutId])
   @@index([filamentProfile2Id])
   @@index([status])
   @@index([orcaRequestId])
+  @@schema("print-farm")
+}
+
+/// Stato di un piatto del costruttore automatico.
+enum PlateLayoutStatus {
+  /// Disposizione calcolata, da guardare e mandare allo slicing.
+  PROPOSED
+  /// Almeno una parte non si stampa senza supporti: serve l'intervento dell'utente.
+  NEEDS_SUPPORTS
+  /// Slicing in corso (vedi `sliceJobs`).
+  SLICING
+  /// Slicing finito: il file TESTING è pronto da controllare e approvare.
+  READY
+  /// Slicing fallito (`errorMessage`).
+  FAILED
+  /// Scartato dall'utente (la ricetta resta per storico).
+  DISCARDED
+
+  @@schema("print-farm")
+}
+
+/// "Ricetta" di un piatto generato dal costruttore automatico (design 2026-12-12, R-443):
+/// quali parti, con quale orientamento, dove sul piatto, con quali parametri. Si può rigenerare
+/// e rifare lo slicing in blocco (profili nuovi, stagioni) senza rifare il lavoro a mano.
+model PlateLayout {
+  id String @id @default(uuid()) @db.Uuid
+
+  sourceProjectId String        @db.Uuid
+  sourceProject   SourceProject @relation(fields: [sourceProjectId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  /// Modello di stampante: dà le misure del piatto.
+  printerModelId Int
+  printerModel   PrinterModel @relation("PrinterModelPlateLayouts", fields: [printerModelId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  /// Nome leggibile (es. "Gancio destro × 44").
+  name String
+
+  /// Parti del piatto: [{ key, sourceObjectIndex, name, productPartId, orientation (Affine 3MF),
+  /// rotations, maxCount, needsSupports, supportAreaMm2 }].
+  parts Json
+
+  /// Posizioni calcolate: [{ key, x, y, rotationDeg }] in mm del piatto.
+  placements Json
+
+  /// Parametri: { marginMm, gapMm, maxObjects, strategy, resolution }.
+  params Json
+
+  /// Copie totali sul piatto.
+  objectCount Int @default(0)
+
+  /// Più parti diverse sullo stesso piatto.
+  isCombined Boolean @default(false)
+
+  status PlateLayoutStatus @default(PROPOSED)
+
+  /// Stagione dei profili (futuro): null = tutto l'anno.
+  season String?
+
+  /// Ultimo 3MF generato (chiave Supabase Storage) usato per lo slicing.
+  bucketPath String?
+
+  errorMessage String?
+  notes        String?
+
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  sliceJobs SliceJob[]
+
+  @@index([sourceProjectId])
+  @@index([printerModelId])
+  @@index([status])
   @@schema("print-farm")
 }

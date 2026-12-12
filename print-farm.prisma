@@ -977,6 +977,8 @@ model PrinterModel {
   slicerProfiles        SlicerProfile[]             @relation("PrinterModelSlicerProfiles")
   /// Job di slicing eseguiti per questo modello.
   sliceJobs             SliceJob[]                  @relation("PrinterModelSliceJobs")
+  /// Piatti generati dal costruttore automatico per questo modello (R-443).
+  plateLayouts          PlateLayout[]               @relation("PrinterModelPlateLayouts")
   /// Fattori di calibrazione appresi per file e materiale.
   schedulerCalibrations SchedulerCalibration[]
   /// Documenti validi per tutte le stampanti del modello (manuale, dichiarazione CE) — A-413.
