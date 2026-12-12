@@ -147,6 +147,13 @@ model SourceProject {
   previousVersion   SourceProject? @relation("SourceProjectHistory", fields: [previousVersionId], references: [id], onDelete: SetNull, onUpdate: Cascade)
   nextVersion       SourceProject? @relation("SourceProjectHistory")
 
+  /// Chiave Supabase Storage dell'anteprima PNG del progetto (R-448).
+  previewPath String?
+
+  /// Cose da rivedere dopo la ricarica di una versione nuova: `ReviewItem[]`.
+  /// Null o `[]` = niente da rivedere (R-448).
+  reviewItems Json?
+
   createdAt DateTime @default(now()) @db.Timestamptz(6)
   updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
@@ -320,6 +327,8 @@ enum PlateLayoutStatus {
   FAILED
   /// Scartato dall'utente (la ricetta resta per storico).
   DISCARDED
+  /// Ricetta copiata sulla versione nuova, in attesa di una decisione dell'utente (R-448).
+  NEEDS_REVIEW
 
   @@schema("print-farm")
 }
@@ -371,6 +380,14 @@ model PlateLayout {
   updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
   sliceJobs SliceJob[]
+
+  /// Ricetta della versione precedente da cui questa è stata copiata (R-448).
+  previousLayoutId String?      @unique @db.Uuid
+  previousLayout   PlateLayout? @relation("PlateLayoutHistory", fields: [previousLayoutId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  nextLayout       PlateLayout? @relation("PlateLayoutHistory")
+
+  /// Modelli di stampante del gruppo compatibile (R-454). Vuoto = solo `printerModelId`.
+  compatibleModelIds Int[] @default([])
 
   @@index([sourceProjectId])
   @@index([printerModelId])
