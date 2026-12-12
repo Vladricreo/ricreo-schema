@@ -10,7 +10,14 @@ model Sku {
   /// viene gestita applicativamente (AssemblyStage non è stato toccato).
   isDefault   Boolean          @default(false)
 
+  /// false = SKU dismesso, non si vende più (R-442, 12/12/2026). Lo cambiano solo
+  /// gli endpoint /api/skus/dismiss e /api/skus/reactivate.
   isActive                 Boolean            @default(true)
+  /// Quando e da chi è stato dismesso (null se attivo). CHECK `sku_dismissed_consistent`:
+  /// isActive = (dismissedAt is null).
+  dismissedAt              DateTime?          @db.Timestamptz(6)
+  dismissedById            Int?
+  dismissedBy              User?              @relation("SkuDismissedBy", fields: [dismissedById], references: [id], onDelete: SetNull, onUpdate: Cascade)
   /// Se true, questo SKU NON deve essere stoccato/riassortito automaticamente.
   /// Effetto: la generazione automatica di `ProductOrder` deve ignorarlo.
   doNotStock               Boolean            @default(false)
