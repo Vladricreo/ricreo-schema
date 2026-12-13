@@ -291,6 +291,9 @@ model SliceJob {
   /// Tipo piatto Orca/Bambu da passare a `--curr-bed-type` (es. "Textured PEI Plate").
   bedType String?
 
+  /// Nome del preset derivato caricato su Orca per questo slicing (pezzo 3a).
+  derivedPresetName String?
+
   /// Piatto generato dal costruttore automatico (R-443): lo slicing usa il 3MF della ricetta,
   /// con arrange/orient spenti, e il file risultante nasce TESTING.
   plateLayoutId String?      @db.Uuid
@@ -377,6 +380,9 @@ model PlateLayout {
 
   /// Parametri: { marginMm, gapMm, maxObjects, strategy, resolution }.
   params Json
+
+  /// Impostazioni di processo lette dal file in produzione o dal Progetto_ (pezzo 3a).
+  settings Json?
 
   /// Copie totali sul piatto.
   objectCount Int @default(0)
