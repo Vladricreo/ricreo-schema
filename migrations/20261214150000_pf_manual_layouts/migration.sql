@@ -16,3 +16,8 @@ ALTER TABLE "print-farm"."PlateLayout" ADD COLUMN IF NOT EXISTS "manual" JSONB;
 
 -- ─── 3) Indice ──────────────────────────────────────────────────────────────
 CREATE INDEX IF NOT EXISTS "PlateLayout_sourceProjectId_kind_idx" ON "print-farm"."PlateLayout"("sourceProjectId", "kind");
+
+-- ─── 4) Ricette scartate: mai scelte (R-466) ────────────────────────────────
+-- Le righe DISCARDED di prima hanno chosen = true dal default: con chosen = false «Genera»
+-- sceglie la ricetta della farm nuova dello stesso slot.
+UPDATE "print-farm"."PlateLayout" SET "chosen" = false WHERE "status" = 'DISCARDED' AND "chosen" = true;
