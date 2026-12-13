@@ -2897,12 +2897,24 @@ model SlicerDevice {
   name        String
   tokenHash   String         @unique
   enabled     Boolean        @default(true)
+  /// Cosa può fare il token: caricare da PC di slicing o inviare progetti dall'Organizzatore (R-453).
+  scope       SlicerDeviceScope @default(SLICER_UPLOAD)
   lastSeenAt  DateTime?      @db.Timestamptz(6)
   /// `public."User".id` di chi l'ha creato (senza relazione: solo traccia).
   createdById Int?
   createdAt   DateTime       @default(now()) @db.Timestamptz(6)
   updatedAt   DateTime       @default(now()) @updatedAt @db.Timestamptz(6)
   uploads     SlicerUpload[]
+
+  @@schema("print-farm")
+}
+
+/// Ambito di un token `SlicerDevice` (R-453).
+enum SlicerDeviceScope {
+  /// Deposito file dal PC di slicing.
+  SLICER_UPLOAD
+  /// Invio dei progetti dall'Organizzatore.
+  PROJECT_SYNC
 
   @@schema("print-farm")
 }

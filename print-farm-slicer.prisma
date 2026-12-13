@@ -154,6 +154,21 @@ model SourceProject {
   /// Null o `[]` = niente da rivedere (R-448).
   reviewItems Json?
 
+  /// Cartella del prodotto nell'Organizzatore (nome cartella): chiave per ritrovare il progetto (R-453).
+  organizerFolder String?
+
+  /// SHA-256 del `.3mf` principale inviato dall'Organizzatore: se uguale, non si ricarica (R-453).
+  fileSha256 String?
+
+  /// Chiave Storage del file `Progetto_` Bambu inviato dall'Organizzatore (R-453).
+  progettoBucketPath String?
+
+  /// Impronta del file `Progetto_` ricevuto: serve a capire se è cambiato (R-453).
+  progettoFingerprint String?
+
+  /// Quando l'Organizzatore ha inviato l'ultimo `Progetto_` (R-453).
+  progettoReceivedAt DateTime? @db.Timestamptz(6)
+
   createdAt DateTime @default(now()) @db.Timestamptz(6)
   updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
@@ -169,6 +184,7 @@ model SourceProject {
   @@index([productId])
   @@index([status])
   @@index([previousVersionId])
+  @@index([productId, organizerFolder])
   @@schema("print-farm")
 }
 
