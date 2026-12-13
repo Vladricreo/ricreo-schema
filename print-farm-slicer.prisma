@@ -335,6 +335,16 @@ model SliceJob {
   @@schema("print-farm")
 }
 
+/// Origine di una ricetta di piatto (pezzo 3b).
+enum PlateLayoutKind {
+  /// Calcolata dal costruttore automatico.
+  COMPUTED
+  /// Disposizione a mano letta da un Progetto_ di Bambu Studio (R-464).
+  MANUAL
+
+  @@schema("print-farm")
+}
+
 /// Stato di un piatto del costruttore automatico.
 enum PlateLayoutStatus {
   /// Disposizione calcolata, da guardare e mandare allo slicing.
@@ -414,7 +424,20 @@ model PlateLayout {
   /// Modelli di stampante del gruppo compatibile (R-454). Vuoto = solo `printerModelId`.
   compatibleModelIds Int[] @default([])
 
+  /// Origine della ricetta: calcolata o disposta a mano nel Progetto_ (pezzo 3b, R-464).
+  kind PlateLayoutKind @default(COMPUTED)
+
+  /// «Va allo slicing»: per la stessa parte e lo stesso gruppo di stampanti ce n'è una sola (R-466).
+  chosen Boolean @default(true)
+
+  /// La scelta è stata fatta a mano con «Usa questa»: l'arrivo di una ricetta a mano non la toglie (R-466).
+  chosenByUser Boolean @default(false)
+
+  /// Dati della ricetta a mano (ManualLayoutInfo): copie lette dal Progetto_, esito dell'abbinamento alle parti, avvisi.
+  manual Json?
+
   @@index([sourceProjectId])
+  @@index([sourceProjectId, kind])
   @@index([printerModelId])
   @@index([status])
   @@schema("print-farm")
