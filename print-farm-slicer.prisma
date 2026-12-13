@@ -111,6 +111,9 @@ enum SourceProjectStatus {
 /// Ogni piatto contiene esattamente UNA parte (mappata su `SourceProjectPlate.productPartId`).
 /// Quando l'utente carica una versione aggiornata dello stesso progetto, la nuova SourceProject
 /// punta alla precedente via `previousVersionId` e la precedente passa a ARCHIVED.
+/// Indice unico parziale solo in SQL (migrazione 20261213150000_pf_project_sync, R-453):
+/// `SourceProject_active_organizer_folder_key` su (productId, organizerFolder) WHERE status = ACTIVE
+/// AND organizerFolder IS NOT NULL. Un solo progetto ACTIVE per prodotto e cartella.
 model SourceProject {
   id String @id @default(uuid()) @db.Uuid
 

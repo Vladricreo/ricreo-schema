@@ -19,3 +19,7 @@ ALTER TABLE "print-farm"."SourceProject" ADD COLUMN IF NOT EXISTS "progettoFinge
 ALTER TABLE "print-farm"."SourceProject" ADD COLUMN IF NOT EXISTS "progettoReceivedAt" TIMESTAMPTZ(6);
 
 CREATE INDEX IF NOT EXISTS "SourceProject_productId_organizerFolder_idx" ON "print-farm"."SourceProject" ("productId", "organizerFolder");
+
+-- ─── 4) Un solo progetto ACTIVE per prodotto e cartella (riserva del lock della rotta) ───
+-- Indice parziale: Prisma non lo esprime nello schema (commento sul modello SourceProject).
+CREATE UNIQUE INDEX IF NOT EXISTS "SourceProject_active_organizer_folder_key" ON "print-farm"."SourceProject"("productId","organizerFolder") WHERE status = 'ACTIVE' AND "organizerFolder" IS NOT NULL;
