@@ -273,6 +273,7 @@ model Product {
   item           Item?                @relation(fields: [itemId], references: [id], onDelete: SetNull, onUpdate: Cascade)
   components     ProductToComponent[] @relation("ProductComponents")
   productOrders  ProductOrder[]
+  b2bLinks       B2bLink[]
   packages       ProductToPackage[]   @relation("ProductPackages")
   tools          ProductToTool[]      @relation("ProductTools")
   utilities      ProductToUtility[]   @relation("ProductUtilities")

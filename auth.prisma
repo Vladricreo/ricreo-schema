@@ -48,6 +48,7 @@ model User {
   OdetteCleaningLog         OdetteCleaningLog[]
   movements                 Movement[]
   productOrders             ProductOrder[]
+  b2bLinks                  B2bLink[]
   assemblyOrders            AssemblyOrder[]
   /// Ordini di assemblaggio pianificati (assegnati) a questo utente.
   /// Distinto da `assemblyOrders` (chi ha eseguito): qui è "pianificato per".

@@ -88,6 +88,11 @@ model ProductOrder {
   customerReturnLineId String?             @db.Uuid
   customerReturnLine   CustomerReturnLine? @relation("CustomerReturnLineProductionOrders", fields: [customerReturnLineId], references: [id], onDelete: SetNull, onUpdate: Cascade)
 
+  /// Riferimento esterno idempotente (es. `riga:<uuid>`, `rivia:<uuid>`): la ponte B2B non crea due volte lo stesso ordine.
+  externalRef  String? @unique
+  /// Priorità di partenza (solo corsie B2B): la priorità effettiva può salire con l'urgenza.
+  basePriority Int?
+
   @@index([skuId])
   @@index([assemblyOrderId])
   @@index([isCompletionOrder])
@@ -747,6 +752,7 @@ enum ProductOrderDueDateOrigin {
   COVERAGE /// Calcolata dal motore di copertura (stock/velocità/lead time)
   KIT /// Derivata dallo slot di assemblaggio di un kit da completare
   MANUAL /// Decisa dall'utente ordine per ordine
+  B2B_PROMESSA /// Data promessa al cliente B2B dal sito
 
   @@schema("inventory")
 }
@@ -757,6 +763,8 @@ enum ProductOrderLane {
   COPERTURA_FBM /// Copertura stock vendita diretta (FBM)
   REINTEGRO_FBA /// Riassortimento del magazzino Amazon (FBA)
   MANUALE /// Ordine manuale / campionatura / reso da rilavorare
+  B2B /// Riga di ordine B2B del sito, con data promessa
+  RIVIA_SU_RICHIESTA /// Versione Rivia da produrre su richiesta del sito
 
   @@schema("inventory")
 }
@@ -868,6 +876,55 @@ enum OrderStatus {
   TO_ORDER
   ORDERED
   RECEIVED
+
+  @@schema("inventory")
+}
+
+/// Tipo di collegamento tra un oggetto del sito B2B e un prodotto Inventory.
+enum B2bLinkKind {
+  RIMO_PARTE /// Parte del sito (Rimo)
+  RIVIA_VERSIONE /// Versione Rivia
+
+  @@schema("inventory")
+}
+
+/// Collegamento tra un id esterno del sito B2B e un prodotto Inventory.
+model B2bLink {
+  id          String      @id @default(uuid()) @db.Uuid
+  kind        B2bLinkKind
+  externalId  String
+  productId   String      @db.Uuid
+  createdById Int
+  createdAt   DateTime    @default(now()) @db.Timestamptz(6)
+
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  createdBy User    @relation(fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([kind, externalId])
+  @@index([productId])
+  @@schema("inventory")
+}
+
+/// Coda della ponte B2B: righe «da preparare» (senza collegamento) e annullamenti da gestire.
+model B2bPending {
+  externalRef String      @id
+  kind        B2bLinkKind
+  externalId  String?
+  payload     Json
+  reason      String
+  createdAt   DateTime    @default(now()) @db.Timestamptz(6)
+  resolvedAt  DateTime?   @db.Timestamptz(6)
+
+  @@index([resolvedAt])
+  @@schema("inventory")
+}
+
+/// Stato della ponte B2B: cursore di lettura e conteggio dei fallimenti consecutivi.
+model B2bBridgeState {
+  key       String   @id
+  cursor    DateTime @db.Timestamptz(6)
+  failures  Int      @default(0)
+  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
   @@schema("inventory")
 }
