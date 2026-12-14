@@ -439,6 +439,9 @@ model PlateLayout {
   /// Dati della ricetta a mano (ManualLayoutInfo): copie lette dal Progetto_, esito dell'abbinamento alle parti, avvisi.
   manual Json?
 
+  /// Ricetta combinata del kit (4a, R-452): { productId, sets, materialKey, excluded, userEdited, settingsNote? } (LayoutKit).
+  kit Json?
+
   @@index([sourceProjectId])
   @@index([sourceProjectId, kind])
   @@index([printerModelId])
