@@ -172,6 +172,9 @@ model SourceProject {
   /// Quando l'Organizzatore ha inviato l'ultimo `Progetto_` (R-453).
   progettoReceivedAt DateTime? @db.Timestamptz(6)
 
+  /// Faccia a terra scelta per parte: mappa `{ [sourceObjectIndex]: FaceChoice }`. Null = scelta automatica della farm (R-467).
+  faceChoices Json?
+
   createdAt DateTime @default(now()) @db.Timestamptz(6)
   updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
