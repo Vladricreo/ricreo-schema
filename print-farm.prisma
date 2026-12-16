@@ -3152,3 +3152,46 @@ model MqttRecordingMessage {
   @@unique([sessionId, seq])
   @@schema("print-farm")
 }
+
+/// Registro dei cambi bobina, per «Annulla swap»: una riga per scrittura, con
+/// lo stato toccato prima e dopo (tipi in `lib/spool-changes/types.ts`).
+/// Nessuna FK su bobine, carichi e movimenti: l'annulla li può cancellare e la
+/// riga deve restare.
+model PrinterSpoolChange {
+  id       String @id @default(uuid()) @db.Uuid
+  /// Il «cambio»: smontaggio e montaggio dello stesso slot hanno lo stesso id.
+  changeId String @db.Uuid
+
+  /// Null con `target` sulle aperture di busta fatte senza stampante.
+  printerId String? @db.Uuid
+  /// Slot AMS `{ kind, amsUnit, slot }` o esterna `{ kind, extruderId }`.
+  target    Json?   @db.JsonB
+
+  /// UNMOUNT | MOUNT | OPEN
+  kind        String
+  /// swap | runout | other
+  reason      String
+  /// C'era una stampa in corso o in coda quando si è scritto.
+  printActive Boolean
+  userId      Int
+  createdAt   DateTime @default(now()) @db.Timestamptz(6)
+
+  before Json @db.JsonB
+  after  Json @db.JsonB
+
+  filamentLoadId String? @db.Uuid
+  movementId     String? @db.Uuid
+  /// Scorta dell'articolo prima del movimento.
+  stockBefore    Int?
+
+  /// Smontaggio dalla stampante che ospitava la bobina, per portarla altrove:
+  /// non è un cambio rimasto a metà sull'ospite.
+  hostUnmount Boolean @default(false)
+
+  undoneAt       DateTime? @db.Timestamptz(6)
+  undoneByUserId Int?
+
+  @@index([printerId, createdAt])
+  @@index([changeId])
+  @@schema("print-farm")
+}
