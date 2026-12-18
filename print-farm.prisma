@@ -975,6 +975,8 @@ model PrinterModel {
   maintenanceModelPlans PrinterModelMaintenancePlan[]
   /// Profili OrcaSlicer (printer/process) associati a questo modello.
   slicerProfiles        SlicerProfile[]             @relation("PrinterModelSlicerProfiles")
+  /// Collegamenti dei profili slicer FILAMENT a questo modello stampante (R-501).
+  slicerProfileLinks    SlicerProfileLink[]         @relation("PrinterModelSlicerProfileLinks")
   /// Job di slicing eseguiti per questo modello.
   sliceJobs             SliceJob[]                  @relation("PrinterModelSliceJobs")
   /// Piatti generati dal costruttore automatico per questo modello (R-443).

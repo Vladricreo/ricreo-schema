@@ -147,6 +147,9 @@ model ItemSpec {
   name String
   type ItemType
 
+  /// Collegamenti dei profili slicer FILAMENT a questa famiglia (R-501).
+  slicerProfileLinks SlicerProfileLink[] @relation("ItemSpecSlicerProfileLinks")
+
   /// Solo per spec di PACKAGING: collega un PackagingType (PRIMARY/SECONDARY/OTHERS).
   packagingTypeId String?        @db.Uuid
   packagingType   PackagingType? @relation(fields: [packagingTypeId], references: [id], onDelete: SetNull, onUpdate: Cascade)
@@ -828,6 +831,8 @@ model Category {
   id                 String         @id @default(uuid()) @db.Uuid
   name               String
   associatedItemType ItemType
+  /// Collegamenti dei profili slicer FILAMENT a questa categoria (R-501).
+  slicerProfileLinks SlicerProfileLink[] @relation("CategorySlicerProfileLinks")
   items              Item[]
   odetteTypes         OdetteType[]
   warehouseRows       WarehouseRow[]
@@ -893,6 +898,8 @@ model Brand {
   id                 String   @id @default(uuid()) @db.Uuid
   name               String
   associatedItemType ItemType
+  /// Collegamenti dei profili slicer FILAMENT a questo brand (R-501).
+  slicerProfileLinks SlicerProfileLink[] @relation("BrandSlicerProfileLinks")
   items              Item[]
 
   createdAt DateTime @default(now()) @db.Timestamptz(6)

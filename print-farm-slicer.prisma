@@ -89,11 +89,50 @@ model SlicerProfile {
   /// Slice job che usano questo profilo come FILAMENT del secondo nozzle (dual-nozzle).
   filament2SliceJobs SliceJob[] @relation("SliceJobFilamentProfile2")
 
+  /// Collegamenti del profilo FILAMENT a categoria + brand (+ famiglia, modello stampante).
+  links SlicerProfileLink[]
+
   /// Unicità: una sola riga per (categoria, orcaName).
   @@unique([category, orcaName])
   @@index([category])
   @@index([printerModelId])
   @@index([itemId])
+  @@schema("print-farm")
+}
+
+/// Collegamento di un profilo filamento Orca a categoria + brand (+ famiglia ItemSpec, + modello stampante) (R-501).
+/// Risoluzione: itemId diretto -> famiglia+brand -> categoria+brand -> categoria senza brand;
+/// dentro ogni gradino prima il collegamento del modello stampante, poi quello senza modello.
+/// Unicità su (categoryId, brandId, itemSpecId, printerModelId) con NULL = NULL, solo in SQL
+/// (migrazione 20261218120000_pf_slicer_profile_link): `SlicerProfileLink_key_nulls_not_distinct`
+/// usa NULLS NOT DISTINCT, che Prisma non sa esprimere. Non rigenerare l'indice da `migrate dev`.
+model SlicerProfileLink {
+  id String @id @default(uuid()) @db.Uuid
+
+  profileId String        @db.Uuid
+  profile   SlicerProfile @relation(fields: [profileId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  /// Categoria materiale (PLA, PETG...). Sempre presente.
+  categoryId String   @db.Uuid
+  category   Category @relation("CategorySlicerProfileLinks", fields: [categoryId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  /// Brand. Null = «categoria senza brand» (ripiego).
+  brandId String? @db.Uuid
+  brand   Brand?  @relation("BrandSlicerProfileLinks", fields: [brandId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  /// Famiglia (ItemSpec). Null = qualsiasi famiglia.
+  itemSpecId String?   @db.Uuid
+  itemSpec   ItemSpec? @relation("ItemSpecSlicerProfileLinks", fields: [itemSpecId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  /// Modello stampante. Null = qualsiasi modello.
+  printerModelId Int?
+  printerModel   PrinterModel? @relation("PrinterModelSlicerProfileLinks", fields: [printerModelId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  @@index([profileId])
+  @@index([categoryId, brandId])
   @@schema("print-farm")
 }
 
