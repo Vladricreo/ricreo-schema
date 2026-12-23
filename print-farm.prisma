@@ -2887,6 +2887,10 @@ model KioskDevice {
   createdById Int?
   createdAt   DateTime  @default(now()) @db.Timestamptz(6)
   updatedAt   DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+  /// Corridoi che il TV mostra; vuoto = tutta la farm.
+  aisleCodes      String[] @default([])
+  /// Corridoi per cui il TV parla (avvisi e Jarvis), dentro `aisleCodes`.
+  speakAisleCodes String[] @default([])
 
   @@schema("print-farm")
 }
