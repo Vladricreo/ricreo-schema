@@ -915,6 +915,7 @@ view VListingQualityScore {
   scoreKnown                 Int
   scorePassed                Int
   titleNoSymbols             Boolean?
+  /// Regola vecchia, fuori dal voto: dal 26/12/2026 conta il titolo entro 75 caratteri.
   titleOver150Chars          Boolean?
   bulletsFiveOrMore          Boolean
   bulletsOver150CharsEach    Boolean
