@@ -168,6 +168,8 @@ model PointInTime {
   sourceTaskId String?
   sourceTask   ImprovementTask? @relation(fields: [sourceTaskId], references: [id], onDelete: SetNull)
   createdByUserId Int?
+  /// Valorizzato = tolto dalla lista, ma ancora leggibile dai link e ripristinabile.
+  archivedAt DateTime? @db.Timestamptz(6)
   createdAt DateTime @default(now()) @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @db.Timestamptz(6)
   consoleNotifications ConsoleNotification[]
