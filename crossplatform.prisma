@@ -216,7 +216,7 @@ model CrossplatformListingDraftPublication {
 
   draft CrossplatformListingDraft @relation(fields: [draftId], references: [id], onDelete: Cascade)
 
-  @@unique([draftId, channel], map: "CrossplatformListingDraftPublication_draft_channel")
+  @@unique([draftId, channel, storeKey], map: "CrossplatformListingDraftPublication_draft_store")
   @@index([checkDueAt], map: "CrossplatformListingDraftPublication_check_due")
   @@schema("product")
 }

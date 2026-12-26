@@ -1,0 +1,50 @@
+/// Titoli Amazon entro 75 caratteri (Qualità › Titoli Amazon): una riga per pagina (ASIN) e paese,
+/// con i testi letti da Amazon, quello nuovo da confermare e quelli di prima, da poter rimettere.
+/// La legge e la scrive solo Product Console.
+model AmazonListingTitle {
+  id       String @id @default(cuid())
+  /// marketplaceId.
+  storeKey String
+  asin     String
+
+  /// Testi di oggi per SKU, FBA e FBM insieme: JSON [{ sku, title, highlights, isBuyable }].
+  skus          Json     @default("[]")
+  /// Titolo che Amazon mostra: può avere la marca davanti o maiuscole diverse dal nostro.
+  shownTitle    String   @default("")
+  /// Marca della scheda su Amazon.
+  brand         String   @default("")
+  /// Almeno uno SKU acquistabile all'ultima lettura.
+  isBuyable     Boolean  @default(false)
+  /// Errore 100476: titolo troppo lungo, Amazon toglie le caratteristiche principali.
+  hasTitleError Boolean  @default(false)
+  checkedAt     DateTime @default(now()) @db.Timestamptz(6)
+
+  /// TODO | READY | CONFIRMED | SENT | SKIPPED
+  state      String    @default("TODO")
+  /// Testo nuovo: parte solo se confermato.
+  title      String    @default("")
+  /// Caratteristiche principali nuove (`title_differentiation`).
+  highlights String    @default("")
+  /// Ultima proposta dell'AI: cambia solo quando riscrive il testo.
+  preparedAt DateTime? @db.Timestamptz(6)
+
+  /// Ultimi testi non nostri, da poter rimettere, e tutti quelli scritti da noi:
+  /// JSON { shownTitle, skus: [{ sku, title, highlights }], ours: [{ title, highlights }] }.
+  /// Resta anche dopo averli rimessi: Amazon può non applicare subito il ritorno.
+  previous      Json?
+  /// Ultima scrittura su Amazon, invio o ritorno: una lettura iniziata prima è vecchia.
+  writtenAt     DateTime? @db.Timestamptz(6)
+  /// Scrittura iniziata e non finita su tutte le SKU: si riprova o si torna indietro.
+  isWriteOpen   Boolean   @default(false)
+  /// Ultimo invio arrivato su tutte le SKU; null se il testo di prima è stato rimesso.
+  sentAt        DateTime? @db.Timestamptz(6)
+  sentByUserId  Int?
+  /// PointInTime creato con l'invio (niente FK: si può eliminare a parte).
+  pointInTimeId String?
+
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+
+  @@unique([storeKey, asin])
+  @@schema("product")
+}

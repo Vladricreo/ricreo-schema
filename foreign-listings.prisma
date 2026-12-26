@@ -1,0 +1,96 @@
+/// Listing esteri (Qualità › Listing esteri): testi di una scheda all'estero.
+/// Amazon: una riga per ASIN × paese, sempre aggiornata dal controllo gratuito.
+/// Shopify: una riga per prodotto × lingua, creata dall'analisi (il testo online si legge dal negozio).
+/// Contiene errori di significato, parole chiave, testo proposto e ultima pubblicazione. Lo storico
+/// sta in QualityListingContentVersion (Amazon) e PointInTime.
+model ForeignListing {
+  id          String       @id @default(cuid())
+  channel     StoreChannel
+  /// Amazon: marketplaceId. Shopify: dominio myshopify.
+  storeKey    String
+  /// Lingua del testo: de, fr, es, en, nl, pl, sv.
+  language    String
+  /// ISO 3166-1 alpha-2. Su Shopify è il paese di riferimento della lingua.
+  countryCode String
+  /// Amazon: ASIN. Shopify: id numerico del prodotto.
+  ref         String
+  /// SKU dell'account su questa pagina: FBA e FBM condividono l'ASIN.
+  skus        String[]     @default([])
+  /// Almeno uno SKU acquistabile all'ultimo controllo.
+  isBuyable   Boolean      @default(false)
+
+  /// Titolo che vede il cliente all'ultimo controllo.
+  title     String   @default("")
+  /// Campi inviati da noi (title, highlights, bulletPoints, description, searchTerms).
+  /// Vuoto = la pagina mostra la traduzione automatica di Amazon.
+  ownFields String[] @default([])
+  /// Avvisi trovati senza AI: JSON [{ kind, severity, detail }].
+  warnings  Json     @default("[]")
+  checkedAt DateTime @default(now()) @db.Timestamptz(6)
+
+  /// TODO | READY | OK | PUBLISHED | SKIPPED
+  state      String    @default("TODO")
+  /// JSON: verdict, readsAs, issues, keywords.
+  analysis   Json?
+  /// JSON: testi proposti e la loro lettura in italiano.
+  proposal   Json?
+  /// Impronta della scheda italiana usata: se cambia, l'analisi è da rifare.
+  sourceHash String?
+  analyzedAt DateTime? @db.Timestamptz(6)
+
+  /// Testi online prima della pubblicazione, per poterli rimettere.
+  previousTexts     Json?
+  /// Testi inviati ad Amazon.
+  publishedTexts    Json?
+  publishedAt       DateTime? @db.Timestamptz(6)
+  publishedByUserId Int?
+  /// PointInTime creato con la pubblicazione (niente FK: si può eliminare a parte).
+  pointInTimeId     String?
+
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+
+  @@unique([channel, storeKey, language, ref])
+  @@index([ref])
+  @@index([channel, state])
+  @@schema("product")
+}
+
+/// Lavori in background di Listing esteri: controllo gratuito di tutti i testi (CHECK)
+/// o analisi AI di una scheda (ANALYSIS). Uno alla volta, in ordine di arrivo.
+model ForeignListingJob {
+  id       String       @id @default(cuid())
+  channel  StoreChannel @default(AMAZON)
+  /// CHECK | ANALYSIS
+  kind     String
+  /// Scheda analizzata (ASIN o id prodotto Shopify); null per CHECK.
+  ref      String?
+  /// pending | running | done | error
+  status   String       @default("pending")
+  /// Passo in corso, mostrato nella pagina.
+  step     String?
+  /// Avanzamento 0–100.
+  progress Int          @default(0)
+  /// Ripartenze dopo un riavvio del server: oltre il limite il lavoro si chiude con errore.
+  attempts Int          @default(0)
+  error    String?
+
+  model             String?
+  inputTokens       Int?
+  cachedInputTokens Int?
+  outputTokens      Int?
+  reasoningTokens   Int?
+  /// Costo dai token e dal listino in codice (`chat-pricing.ts`).
+  costUsd           Float?
+  costEur           Float?
+
+  createdByUserId Int?
+  startedAt       DateTime? @db.Timestamptz(6)
+  completedAt     DateTime? @db.Timestamptz(6)
+  createdAt       DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt       DateTime  @updatedAt @db.Timestamptz(6)
+
+  @@index([status, createdAt])
+  @@index([channel, ref, createdAt(sort: Desc)])
+  @@schema("product")
+}
