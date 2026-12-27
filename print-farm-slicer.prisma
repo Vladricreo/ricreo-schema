@@ -196,6 +196,10 @@ model SourceProject {
   /// Null o `[]` = niente da rivedere (R-448).
   reviewItems Json?
 
+  /// Impostazioni dello slicing ricordate (R-528): stampante, profili, materiale e ugello per filamento
+  /// di ogni piatto (`SliceSettings`). Null = proposte della farm.
+  sliceSettings Json?
+
   /// Cartella del prodotto nell'Organizzatore (nome cartella): chiave per ritrovare il progetto (R-453).
   organizerFolder String?
 
@@ -312,9 +316,9 @@ model SliceJob {
   printerProfileId String        @db.Uuid
   printerProfile   SlicerProfile @relation("SliceJobPrinterProfile", fields: [printerProfileId], references: [id], onDelete: Restrict, onUpdate: Cascade)
 
-  /// Profilo PROCESS (preset) usato (FK forte).
-  processProfileId String        @db.Uuid
-  processProfile   SlicerProfile @relation("SliceJobProcessProfile", fields: [processProfileId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  /// Profilo PROCESS (preset) usato (FK forte). Null = il processo del progetto (R-528).
+  processProfileId String?        @db.Uuid
+  processProfile   SlicerProfile? @relation("SliceJobProcessProfile", fields: [processProfileId], references: [id], onDelete: Restrict, onUpdate: Cascade)
 
   /// Profilo FILAMENT usato (opzionale: il servizio Orca consente di omettere il filamento).
   /// Multi-nozzle: è il filamento del PRIMO nozzle (`filament_map = 1`).
@@ -340,6 +344,10 @@ model SliceJob {
   /// con arrange/orient spenti, e il file risultante nasce TESTING.
   plateLayoutId String?      @db.Uuid
   plateLayout   PlateLayout? @relation(fields: [plateLayoutId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  /// Piatto di un progetto Bambu (R-528): filamenti con materiale, profilo e ugello, pezzi attesi
+  /// (`SliceInput`). Null = job di prima o ricetta della farm.
+  sliceInput Json?
 
   /// Stato corrente del job.
   status SliceJobStatus @default(PENDING)
