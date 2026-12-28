@@ -1,0 +1,173 @@
+// ============================================================
+// Pubblicità (Ads › Amazon Ads, Google Ads) — sola lettura
+// ============================================================
+// Copia locale di account, campagne e risultati giornalieri letti dalle API.
+// La legge e la scrive solo Product Console.
+
+/// Collegamento a una piattaforma pubblicitaria: uno per piattaforma.
+/// I token sono AES-256-GCM (SETTINGS_ENCRYPTION_KEY); id e segreto dell'app stanno in env.
+model AdsConnection {
+  id                String    @id @default(cuid())
+  /// AMAZON | GOOGLE
+  platform          String    @unique
+  /// Access token cifrato (payload Settings v1).
+  accessToken       String
+  /// Refresh token cifrato (payload Settings v1).
+  refreshToken      String
+  expiresAt         DateTime  @db.Timestamptz(6)
+  scopes            String    @default("")
+  /// Quando è stato dato il consenso: Amazon lo fa scadere dopo circa un anno.
+  consentAt         DateTime  @db.Timestamptz(6)
+  connectedByUserId Int?
+  lastSyncAt        DateTime? @db.Timestamptz(6)
+  lastSyncError     String?
+  /// Una lettura alla volta: finché non scade, le altre non partono.
+  leaseUntil        DateTime? @db.Timestamptz(6)
+  createdAt         DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt         DateTime  @updatedAt @db.Timestamptz(6)
+
+  @@schema("product")
+}
+
+/// Account pubblicitario: su Amazon un profilo per paese, su Google un cliente.
+model AdsAccount {
+  id          String   @id @default(cuid())
+  /// AMAZON | GOOGLE
+  platform    String
+  /// profileId Amazon o customer id Google (senza trattini).
+  externalId  String
+  name        String   @default("")
+  countryCode String   @default("")
+  currency    String   @default("EUR") @db.VarChar(3)
+  timezone    String   @default("")
+  /// Marketplace Amazon, per i costi di Profitto. Null su Google.
+  storeKey    String?
+  /// Account amministratore Google da cui si legge questo account.
+  managerId   String?
+  /// False se l'ultima lettura non lo ha più trovato.
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(6)
+
+  campaigns AdsCampaign[]
+  days      AdsDaily[]
+  products  AdsProductDaily[]
+  terms     AdsSearchTermDaily[]
+  jobs      AdsReportJob[]
+
+  @@unique([platform, externalId])
+  @@schema("product")
+}
+
+/// Anagrafica di una campagna, all'ultima lettura.
+model AdsCampaign {
+  id          String   @id @default(cuid())
+  accountId   String
+  externalId  String
+  name        String   @default("")
+  /// Stato della piattaforma, in maiuscolo (ENABLED, PAUSED, ARCHIVED, REMOVED…).
+  status      String   @default("")
+  /// SPONSORED_PRODUCTS su Amazon; SEARCH, SHOPPING, PERFORMANCE_MAX… su Google.
+  kind        String   @default("")
+  /// Nella valuta dell'account.
+  dailyBudget Decimal? @db.Decimal(12, 2)
+  createdAt   DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(6)
+
+  account AdsAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, externalId])
+  @@schema("product")
+}
+
+/// Risultati di una campagna in un giorno, nella valuta dell'account.
+model AdsDaily {
+  id          String   @id @default(cuid())
+  accountId   String
+  campaignId  String
+  day         DateTime @db.Date
+  impressions Int      @default(0)
+  clicks      Int      @default(0)
+  cost        Decimal  @default(0) @db.Decimal(14, 4)
+  /// Frazionari su Google, che divide una vendita fra più annunci.
+  orders      Decimal  @default(0) @db.Decimal(12, 2)
+  units       Decimal  @default(0) @db.Decimal(12, 2)
+  sales       Decimal  @default(0) @db.Decimal(14, 4)
+
+  account AdsAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, campaignId, day])
+  @@index([accountId, day])
+  @@schema("product")
+}
+
+/// Risultati di un prodotto pubblicizzato in un giorno.
+model AdsProductDaily {
+  id          String   @id @default(cuid())
+  accountId   String
+  campaignId  String
+  /// SKU su Amazon, id articolo del feed su Google.
+  itemId      String
+  asin        String?
+  title       String   @default("")
+  day         DateTime @db.Date
+  impressions Int      @default(0)
+  clicks      Int      @default(0)
+  cost        Decimal  @default(0) @db.Decimal(14, 4)
+  orders      Decimal  @default(0) @db.Decimal(12, 2)
+  units       Decimal  @default(0) @db.Decimal(12, 2)
+  sales       Decimal  @default(0) @db.Decimal(14, 4)
+
+  account AdsAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, campaignId, itemId, day])
+  @@index([accountId, day])
+  @@schema("product")
+}
+
+/// Risultati di una ricerca dei clienti in un giorno.
+model AdsSearchTermDaily {
+  id          String   @id @default(cuid())
+  accountId   String
+  campaignId  String
+  /// Quello che ha scritto il cliente.
+  term        String
+  /// Parola chiave o targeting che ha fatto comparire l'annuncio.
+  targeting   String   @default("")
+  matchType   String   @default("")
+  day         DateTime @db.Date
+  impressions Int      @default(0)
+  clicks      Int      @default(0)
+  cost        Decimal  @default(0) @db.Decimal(14, 4)
+  orders      Decimal  @default(0) @db.Decimal(12, 2)
+  units       Decimal  @default(0) @db.Decimal(12, 2)
+  sales       Decimal  @default(0) @db.Decimal(14, 4)
+
+  account AdsAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, campaignId, term, targeting, matchType, day])
+  @@index([accountId, day])
+  @@schema("product")
+}
+
+/// Report Amazon richiesto e non ancora pronto, o già importato. Google risponde subito e non lo usa.
+model AdsReportJob {
+  id         String   @id @default(cuid())
+  accountId  String
+  /// spCampaigns | spAdvertisedProduct | spSearchTerm
+  reportType String
+  dateFrom   DateTime @db.Date
+  dateTo     DateTime @db.Date
+  /// reportId di Amazon.
+  externalId String
+  /// REQUESTED | DONE | FAILED
+  status     String   @default("REQUESTED")
+  error      String?
+  createdAt  DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt  DateTime @updatedAt @db.Timestamptz(6)
+
+  account AdsAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId, reportType, status])
+  @@schema("product")
+}
