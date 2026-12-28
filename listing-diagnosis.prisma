@@ -1,0 +1,28 @@
+/// Qualità › Diagnosi listing: i prodotti di altri marchi che chi guarda ha scelto come
+/// concorrenti di una nostra pagina Amazon in un paese, o ha scartato perché non c'entrano.
+/// La scrive e la legge solo Product Console. I prezzi non si salvano: si rileggono da Amazon.
+model ListingDiagnosisCompetitor {
+  id       String @id @default(cuid())
+  /// marketplaceId.
+  storeKey String
+  /// La nostra pagina.
+  ourAsin  String
+  /// Il prodotto dell'altro marchio.
+  asin     String
+
+  /// Come si presentava quando è stato scelto: serve a mostrarlo senza rileggerlo da Amazon.
+  title    String  @default("")
+  brand    String?
+  imageUrl String?
+
+  /// KEPT = concorrente vero | REMOVED = non c'entra, non va riproposto.
+  state String @default("KEPT")
+  /// Parole con cui è stato trovato.
+  query String @default("")
+
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+
+  @@unique([storeKey, ourAsin, asin])
+  @@schema("product")
+}
