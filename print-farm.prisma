@@ -110,10 +110,27 @@ model ProjectThreeMFFile {
   /// (migrazione `20261102120000_file_is_combined`): non scriverlo dall'app.
   isCombined  Boolean @default(false)
 
+  /// Pausa invernale (R-538): vale solo mentre lo stato è `WINTER_PAUSED`.
+  winterPause ProjectFileWinterPause?
+
   @@index([productId])
   @@index([productPartId])
   @@index([status])
   @@index([previousVersionId])
+  @@schema("print-farm")
+}
+
+/// Pausa invernale di un file (R-538): lo stato da ridargli alla riattivazione.
+/// Tabella a parte e non una colonna di `ProjectThreeMFFile`: una colonna nuova
+/// romperebbe ogni lettura dei file finché la migrazione non è applicata.
+model ProjectFileWinterPause {
+  fileId String             @id @db.Uuid
+  file   ProjectThreeMFFile @relation(fields: [fileId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  previousStatus FileStatus
+  pausedAt       DateTime   @default(now()) @db.Timestamptz(6)
+  pausedBy       String?    @db.VarChar(120)
+
   @@schema("print-farm")
 }
 
@@ -1689,6 +1706,7 @@ enum FileStatus {
   APPROVED // Validato per produzione massiva
   ARCHIVED // Versione vecchia, non usare
   REJECTED // Test falliti, da buttare
+  WINTER_PAUSED // «Pausa invernale» (R-538): fuori dalla produzione finché non si riattiva
 
   @@schema("print-farm")
 }
