@@ -73,6 +73,9 @@ enum SettingsName {
   /// Intervallo (secondi) del heartbeat di presenza del tablet.
   /// Riservato: il client usa per ora la costante 120s (knob per uso futuro).
   ASSEMBLY_LABOR_HEARTBEAT_SECONDS
+  /// Stima dei tempi di produzione per SKU: 'OFF' | 'SHOW' | 'ACTIVE' (default applicativo: SHOW).
+  /// SHOW la mostra in Copertura stock, ACTIVE la usa per decidere quando e quanto ordinare.
+  PRODUCTION_LEAD_TIME_MODE
 
   @@schema("inventory")
 }

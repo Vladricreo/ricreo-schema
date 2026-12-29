@@ -96,8 +96,33 @@ model Sku {
   productComponents ProductToComponent[]
   productUtilities  ProductToUtility[]
 
+  leadTimeEstimate SkuLeadTimeEstimate?
+
   @@index([productId, channel, marketplace])
   @@index([locationId])
+  @@schema("inventory")
+}
+
+/// Giorni di produzione stimati per lo SKU, dalla creazione dell'ordine allo stock vendibile.
+/// Ricalcolati una volta al giorno dal cron `inventory-metrics` di Inventory; valgono 48 ore.
+model SkuLeadTimeEstimate {
+  skuId          String   @id @db.Uuid
+  sku            Sku      @relation(fields: [skuId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  /// Giorni totali prudenti (rispettati 8 volte su 10). NULL = non stimabile, valgono i giorni fissi.
+  leadDays       Int?
+  /// Giorni fra fine stampa e stock vendibile: base della scadenza dell'ordine.
+  afterPrintDays Int?
+  /// Lotto usato per la stima: giorni di stock ottimale.
+  fullLotQty     Int?
+  /// FBA: lotto da usare se lo stock finirebbe prima di quello intero, e i suoi giorni.
+  smallLotQty    Int?
+  smallLotDays   Int?
+  /// Perché `leadDays` manca.
+  fallbackReason String?
+  /// Dettaglio del calcolo mostrato in Copertura stock (LeadTimeBreakdown).
+  breakdown      Json?
+  computedAt     DateTime @db.Timestamptz(6)
+
   @@schema("inventory")
 }
 
