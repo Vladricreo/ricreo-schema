@@ -1681,6 +1681,21 @@ model ListingIgnoredSku {
   @@schema("product")
 }
 
+/// SKU non più venduto in un singolo paese/store: fuori da avvisi, notifiche,
+/// code problema e catalogo di quello store. Altri paesi, import e storico invariati.
+model ListingIgnoredStore {
+  id        String       @id @default(cuid())
+  channel   StoreChannel
+  storeKey  String
+  sku       String
+  reason    String?
+  createdAt DateTime     @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime     @updatedAt @db.Timestamptz(6)
+
+  @@unique([sku, channel, storeKey], map: "ListingIgnoredStore_sku_store")
+  @@schema("product")
+}
+
 /// Tassi di cambio verso EUR da Frankfurter (BCE e altre banche centrali).
 /// `rate` = unità di `currency` per 1 EUR (es. 1 EUR = 0,86 GBP).
 model ExchangeRate {
