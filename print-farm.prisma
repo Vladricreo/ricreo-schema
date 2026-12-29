@@ -541,6 +541,9 @@ model Printer {
   /// La compatibilità è per-stampante (non per modello): alcune macchine hanno il modulo, altre no.
   /// Quando false, lo scheduler non assegna a questa stampante job con materiale TPU/TPE.
   supportsTpu              Boolean      @default(false)
+  /// True: gli avvii dalla coda livellano il piatto a ogni stampa. False: vale il modo
+  /// globale del backend («auto», R-207). Si imposta dalla pagina stampante o in blocco.
+  bedLevelingEveryPrint    Boolean      @default(false)
   structure                String       @default("CoreXY")
   ams                      Boolean?
   /// Modello AMS collegato (se presente). Serve per stimare consumi AMS (standby/working/drying).
