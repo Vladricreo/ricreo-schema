@@ -54,6 +54,7 @@ model AdsAccount {
   products  AdsProductDaily[]
   terms     AdsSearchTermDaily[]
   jobs      AdsReportJob[]
+  placements AdsPlacementDaily[]
 
   @@unique([platform, externalId])
   @@schema("product")
@@ -150,11 +151,33 @@ model AdsSearchTermDaily {
   @@schema("product")
 }
 
+/// Risultati di una campagna in un giorno, divisi per dove è comparso l'annuncio (solo Amazon).
+model AdsPlacementDaily {
+  id          String   @id @default(cuid())
+  accountId   String
+  campaignId  String
+  /// `placementClassification` di Amazon, così come arriva (es. «Off Amazon»).
+  placement   String
+  day         DateTime @db.Date
+  impressions Int      @default(0)
+  clicks      Int      @default(0)
+  cost        Decimal  @default(0) @db.Decimal(14, 4)
+  orders      Decimal  @default(0) @db.Decimal(12, 2)
+  units       Decimal  @default(0) @db.Decimal(12, 2)
+  sales       Decimal  @default(0) @db.Decimal(14, 4)
+
+  account AdsAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, campaignId, placement, day])
+  @@index([accountId, day])
+  @@schema("product")
+}
+
 /// Report Amazon richiesto e non ancora pronto, o già importato. Google risponde subito e non lo usa.
 model AdsReportJob {
   id         String   @id @default(cuid())
   accountId  String
-  /// spCampaigns | spAdvertisedProduct | spSearchTerm
+  /// spCampaigns | spAdvertisedProduct | spSearchTerm | spPlacement
   reportType String
   dateFrom   DateTime @db.Date
   dateTo     DateTime @db.Date
