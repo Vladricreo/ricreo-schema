@@ -237,6 +237,17 @@ model RecycledPackaging {
   @@schema("inventory")
 }
 
+/// Piantina 3D del magazzino: una sola riga (`id` = "main"), salvata tutta insieme.
+model WarehouseFloorPlan {
+  id          String   @id @default("main")
+  data        Json
+  version     Int      @default(1)
+  updatedById Int?
+  updatedAt   DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  @@schema("inventory")
+}
+
 /// Rappresenta uno scaffale fisico (contenitore) che raggruppa più ripiani/righe.
 model WarehouseShelf {
   id          String  @id @default(uuid()) @db.Uuid
