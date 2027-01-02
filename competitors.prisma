@@ -639,6 +639,8 @@ enum CompetitorSellerCandidateStatus {
   ACCEPTED
   /// Scartato: non torna in coda.
   DISMISSED
+  /// Salvato per dopo: fuori dalla coda, non in anagrafica, da analizzare più avanti.
+  SAVED
 
   @@schema("product")
 }
